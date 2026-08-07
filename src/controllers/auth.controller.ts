@@ -4,7 +4,6 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { AppDataSource } from "../config/data-source";
 import { UserMaster } from "../models/UserMaster";
-import redisClient from "../config/redis";
 
 const PRIVATE_KEY = process.env.RSA_PRIVATE_KEY?.replace(/\\n/g, '\n') || "";
 const JWT_SECRET = process.env.JWT_SECRET || "";
@@ -108,16 +107,8 @@ export const AuthController = {
             user.last_login_dt = new Date();
             await userRepository.save(user);
 
-            // Cache user in Redis
-            const userPayload = {
-                id: user.user_id,
-                username: user.username,
-                role: user.user_level,
-                active: user.active
-            };
+            // Cache user in Redis removed
             // Cache expires in 7 days, aligning with the refresh token
-            await redisClient.set(`user:${user.user_id}`, JSON.stringify(userPayload), 'EX', 7 * 24 * 60 * 60);
-
             // Generate Access Token (short-lived)
             const accessToken = jwt.sign(
                 { user_id: user.user_id, username: user.username, role: user.user_level },
@@ -212,11 +203,9 @@ export const AuthController = {
                 const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || JWT_SECRET;
                 // verify even if expired just to decode and get the user_id (or we can just decode without verify)
                 const decoded: any = jwt.decode(refreshToken);
-                if (decoded && decoded.user_id) {
-                    await redisClient.del(`user:${decoded.user_id}`);
-                }
+                // Redis deletion logic removed
             } catch (err) {
-                console.error("Logout redis deletion error:", err);
+                console.error("Logout error:", err);
             }
         }
 

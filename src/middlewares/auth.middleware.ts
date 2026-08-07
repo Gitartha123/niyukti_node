@@ -49,35 +49,11 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
     // We only put user_id in the refresh token, so we need to fetch the user to get role/username
     const { AppDataSource } = await import("../config/data-source");
     const { UserMaster } = await import("../models/UserMaster");
-    const redisClient = (await import("../config/redis")).default;
-
-    // Look up the user in Redis first
-    const cachedUser = await redisClient.get(`user:${decodedRefresh.user_id}`);
-    let user;
-
-    if (cachedUser) {
-      user = JSON.parse(cachedUser);
-      // Ensure properties map correctly if pulled from cache
-      user.user_id = user.id || user.user_id;
-      user.user_level = user.role || user.user_level;
-    } else {
-      const userRepository = AppDataSource.getRepository(UserMaster);
-      user = await userRepository.findOne({
-        where: { user_id: decodedRefresh.user_id },
-        select: { user_id: true, username: true, user_level: true, active: true }
-      });
-
-      if (user) {
-        // Repopulate the cache
-        const userPayload = {
-          id: user.user_id,
-          username: user.username,
-          role: user.user_level,
-          active: user.active
-        };
-        await redisClient.set(`user:${user.user_id}`, JSON.stringify(userPayload), 'EX', 7 * 24 * 60 * 60);
-      }
-    }
+    const userRepository = AppDataSource.getRepository(UserMaster);
+    const user = await userRepository.findOne({
+      where: { user_id: decodedRefresh.user_id },
+      select: { user_id: true, username: true, user_level: true, active: true }
+    });
 
     if (!user || !user.active) {
       res.status(401).json({ message: "User account disabled or not found." });
