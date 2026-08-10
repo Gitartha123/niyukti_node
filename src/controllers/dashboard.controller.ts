@@ -1,12 +1,10 @@
 import { Request, Response } from "express";
-import { AppDataSource } from "../config/data-source";
-import { OfficeMaster } from "../models/OfficeMaster";
-import { OfficeRecruitment } from "../models/OfficeRecruitment";
+import { DashboardService } from "../services/dashboard.service";
 
 export const getDashboardStats = async (req: Request, res: Response) => {
     try {
-        const totalOffices = await AppDataSource.getRepository(OfficeMaster).count();
-        const totalRecruitments = await AppDataSource.getRepository(OfficeRecruitment).count();
+        const totalOffices = await DashboardService.getOfficeCount();
+        const totalRecruitments = await DashboardService.getRecruitmentCount();
 
         const stats = {
             totalOffices,

@@ -4,6 +4,8 @@ import helmet from "helmet";
 import morgan from "morgan";
 import authRoutes from "./routes/auth.routes";
 import dashboardRoutes from "./routes/dashboard.routes";
+import onboardingRoutes from "./routes/onboarding.routes";
+import masterdataRoutes from "./routes/masterdata.routes";
 import cookieParser from "cookie-parser";
 
 const app = express();
@@ -37,5 +39,7 @@ app.get("/health", (req, res) => {
 // Add other routes here later
 app.use("/api/auth", authRoutes);
 app.use("/api/dashboard", dashboardRoutes);
+app.use("/api/onboarding", onboardingRoutes);
+app.use("/api/master-data", masterdataRoutes);
 
 export default app;

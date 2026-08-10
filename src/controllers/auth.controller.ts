@@ -2,8 +2,7 @@ import { Request, Response } from "express";
 import crypto from "crypto";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
-import { AppDataSource } from "../config/data-source";
-import { UserMaster } from "../models/UserMaster";
+import { AuthService } from "../services/auth.service";
 
 const PRIVATE_KEY = process.env.RSA_PRIVATE_KEY?.replace(/\\n/g, '\n') || "";
 const JWT_SECRET = process.env.JWT_SECRET || "";
@@ -13,12 +12,7 @@ export const AuthController = {
         try {
             const { username, password, name, user_level } = req.body;
 
-            const userRepository = AppDataSource.getRepository(UserMaster);
-
-            const existingUser = await userRepository.findOne({
-                where: { username },
-                select: { user_id: true }
-            });
+            const existingUser = await AuthService.findUserForRegister(username);
             if (existingUser) {
                 return res.status(400).json({ message: "Username already exists" });
             }
@@ -26,7 +20,7 @@ export const AuthController = {
             // Standard bcrypt hashing for the database
             const passwordHash = await bcrypt.hash(password, 10);
 
-            const newUser = userRepository.create({
+            await AuthService.createUser({
                 username,
                 password: passwordHash,
                 name,
@@ -35,8 +29,6 @@ export const AuthController = {
                 login_failure_count: 0,
                 first_login_flag: true
             });
-
-            await userRepository.save(newUser);
             return res.status(201).json({ message: "User created successfully" });
         } catch (error) {
             console.error("Register Error:", error);
@@ -68,21 +60,7 @@ export const AuthController = {
             }
 
             // 2. Fetch the user from the database
-            const userRepository = AppDataSource.getRepository(UserMaster);
-            const user = await userRepository.findOne({
-                where: { username },
-                select: {
-                    user_id: true,
-                    username: true,
-                    password: true,
-                    active: true,
-                    login_failure_count: true,
-                    name: true,
-                    user_level: true,
-                    first_login_flag: true,
-                    last_login_dt: true
-                }
-            });
+            const user = await AuthService.findUserForLogin(username);
 
             if (!user) {
                 return res.status(401).json({ message: "Invalid credentials" });
@@ -98,14 +76,14 @@ export const AuthController = {
             if (!isMatch) {
                 // Increment login_failure_count
                 user.login_failure_count += 1;
-                await userRepository.save(user);
+                await AuthService.updateUser(user);
                 return res.status(401).json({ message: "Invalid credentials" });
             }
 
             // Success! Reset failure count and update last_login_dt
             user.login_failure_count = 0;
             user.last_login_dt = new Date();
-            await userRepository.save(user);
+            await AuthService.updateUser(user);
 
             // Cache user in Redis removed
             // Cache expires in 7 days, aligning with the refresh token
@@ -165,17 +143,7 @@ export const AuthController = {
                 return res.status(401).json({ message: "Not authenticated" });
             }
 
-            const userRepository = AppDataSource.getRepository(UserMaster);
-            const user = await userRepository.findOne({
-                where: { user_id: req.user.user_id },
-                select: {
-                    user_id: true,
-                    username: true,
-                    name: true,
-                    user_level: true,
-                    active: true,
-                }
-            });
+            const user = await AuthService.findUserById(req.user.user_id);
 
             if (!user || !user.active) {
                 return res.status(401).json({ message: "User not found or disabled" });
@@ -196,18 +164,8 @@ export const AuthController = {
     },
 
     logout: async (req: Request, res: Response): Promise<any> => {
-        const refreshToken = req.cookies.refreshToken;
-        
-        if (refreshToken) {
-            try {
-                const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || JWT_SECRET;
-                // verify even if expired just to decode and get the user_id (or we can just decode without verify)
-                const decoded: any = jwt.decode(refreshToken);
-                // Redis deletion logic removed
-            } catch (err) {
-                console.error("Logout error:", err);
-            }
-        }
+
+        // The refresh token check and decoding logic was removed here since Redis is no longer used.
 
         // Clear cookies for the root path (the new standard)
         res.clearCookie("accessToken", {
