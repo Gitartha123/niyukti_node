@@ -6,6 +6,8 @@ import authRoutes from "./routes/auth.routes";
 import dashboardRoutes from "./routes/dashboard.routes";
 import onboardingRoutes from "./routes/onboarding.routes";
 import masterdataRoutes from "./routes/masterdata.routes";
+import usersRoutes from "./routes/users.routes";
+import urlsRoutes from "./routes/urls.routes";
 import cookieParser from "cookie-parser";
 
 const app = express();
@@ -41,5 +43,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/onboarding", onboardingRoutes);
 app.use("/api/master-data", masterdataRoutes);
+app.use("/api/users", usersRoutes);
+app.use("/api/auth-matrix/urls", urlsRoutes);
 
 export default app;

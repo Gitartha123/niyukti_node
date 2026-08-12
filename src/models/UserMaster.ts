@@ -1,4 +1,5 @@
-import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
+import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn } from "typeorm";
+import { UserLevel } from "./UserLevel";
 
 @Entity("user_master")
 export class UserMaster {
@@ -43,4 +44,8 @@ export class UserMaster {
 
     @Column({ type: "boolean", default: true, nullable: false })
     first_login_flag!: boolean;
+
+    @ManyToOne(() => UserLevel)
+    @JoinColumn({ name: "user_level", referencedColumnName: "level_id" })
+    levelDetails!: UserLevel;
 }

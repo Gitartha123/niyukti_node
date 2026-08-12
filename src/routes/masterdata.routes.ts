@@ -1,22 +1,26 @@
 import { Router } from "express";
 import { MasterDataController } from "../controllers/masterdata.controller";
 import { authMiddleware } from "../middlewares/auth.middleware";
+import { requireLevel0 } from "../middlewares/role.middleware";
 
 const router = Router();
 
+// Apply middleware to all routes in this router
+router.use(authMiddleware, requireLevel0);
+
 // Private route to get all fields
-router.get("/all-fields", authMiddleware, MasterDataController.getAllFields);
+router.get("/all-fields", MasterDataController.getAllFields);
 
 // Private route to get qualifications
-router.get("/qualifications", authMiddleware, MasterDataController.getQualifications);
+router.get("/qualifications", MasterDataController.getQualifications);
 
 // Private route to get documents
-router.get("/documents", authMiddleware, MasterDataController.getDocuments);
+router.get("/documents", MasterDataController.getDocuments);
 
 // Private route to get reservation categories
-router.get("/reservation", authMiddleware, MasterDataController.getReservationCategories);
+router.get("/reservation", MasterDataController.getReservationCategories);
 
 // Private route to get rejection grounds
-router.get("/rejection", authMiddleware, MasterDataController.getRejectionGrounds);
+router.get("/rejection", MasterDataController.getRejectionGrounds);
 
 export default router;

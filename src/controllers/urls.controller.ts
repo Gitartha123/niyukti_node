@@ -1,0 +1,16 @@
+import { Request, Response, NextFunction } from "express";
+import { UrlsService } from "../services/urls.service";
+
+export class UrlsController {
+    static async getUrls(req: Request, res: Response, next: NextFunction) {
+        try {
+            const page = parseInt(req.query.page as string) || 1;
+            const limit = parseInt(req.query.limit as string) || 10;
+            
+            const result = await UrlsService.getUrls({ page, limit });
+            res.status(200).json(result);
+        } catch (error) {
+            next(error);
+        }
+    }
+}
