@@ -9,6 +9,7 @@ import masterdataRoutes from "./routes/masterdata.routes";
 import usersRoutes from "./routes/users.routes";
 import urlsRoutes from "./routes/urls.routes";
 import cookieParser from "cookie-parser";
+import { errorHandler } from "./middlewares/error.middleware";
 
 const app = express();
 
@@ -45,5 +46,8 @@ app.use("/api/onboarding", onboardingRoutes);
 app.use("/api/master-data", masterdataRoutes);
 app.use("/api/users", usersRoutes);
 app.use("/api/auth-matrix/urls", urlsRoutes);
+
+// Global Error Handler Middleware (must be the last middleware)
+app.use(errorHandler);
 
 export default app;

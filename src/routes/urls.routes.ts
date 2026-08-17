@@ -11,4 +11,7 @@ router.use(authMiddleware, requireLevel0);
 // Route: GET /urls
 router.get("/", UrlsController.getUrls);
 
+// Route: GET /urls/menu
+router.get("/menu", UrlsController.getMenu);
+
 export default router;

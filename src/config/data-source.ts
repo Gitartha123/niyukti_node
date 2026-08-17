@@ -15,6 +15,7 @@ import { UserTable } from "../models/UserTable";
 import { AccessLog } from "../models/AccessLog";
 import { UserLevel } from "../models/UserLevel";
 import { AvailableUrl } from "../models/AvailableUrl";
+import { Menu } from "../models/Menu";
 
 dotenv.config();
 
@@ -27,7 +28,7 @@ export const AppDataSource = new DataSource({
     database: process.env.DB_DATABASE || "niyukti",
     synchronize: false,
     logging: false,
-    entities: [UserMaster, OfficeRecruitment, OfficeMaster, RecruiterRegistration, AllFields, QualificationName, DocName, RCategory, RejectionGround, UserTable, AccessLog, UserLevel, AvailableUrl],
+    entities: [UserMaster, OfficeRecruitment, OfficeMaster, RecruiterRegistration, AllFields, QualificationName, DocName, RCategory, RejectionGround, UserTable, AccessLog, UserLevel, AvailableUrl, Menu],
     migrations: [],
     subscribers: [],
 });

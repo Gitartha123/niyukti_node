@@ -13,4 +13,13 @@ export class UrlsController {
             next(error);
         }
     }
+
+    static async getMenu(req: Request, res: Response, next: NextFunction) {
+        try {
+            const result = await UrlsService.getMenu();
+            res.status(200).json(result);
+        } catch (error) {
+            next(error);
+        }
+    }
 }
