@@ -17,8 +17,38 @@ export class UrlsService {
                 "available_url_new.updated_at",
                 "available_url_new.created_at"
             ])
-            .orderBy("available_url_new.updated_at", "DESC");
-        
+        if (options.search) {
+            qb.andWhere(
+                "(available_url_new.controller_name LIKE :search OR available_url_new.function_name LIKE :search OR available_url_new.controller_desc LIKE :search)",
+                { search: `%${options.search}%` }
+            );
+        }
+
+        if (options.filters) {
+            Object.entries(options.filters).forEach(([key, value]) => {
+                // Ensure key is one of the valid columns to prevent SQL injection
+                const validColumns = ['controller_name', 'controller_desc', 'function_name', 'function_desc'];
+                if (validColumns.includes(key) && value) {
+                    if (Array.isArray(value) && value.length > 0) {
+                        qb.andWhere(`available_url_new.${key} IN (:...${key})`, { [key]: value });
+                    } else if (typeof value === 'string' && value.trim() !== '') {
+                        qb.andWhere(`available_url_new.${key} = :${key}`, { [key]: value });
+                    }
+                }
+            });
+        }
+
+        if (options.sortBy) {
+            const validColumns = ['id', 'controller_name', 'controller_desc', 'function_name', 'function_desc', 'updated_at', 'created_at'];
+            if (validColumns.includes(options.sortBy)) {
+                const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+                qb.orderBy(`available_url_new.${options.sortBy}`, order);
+            } else {
+                qb.orderBy("available_url_new.updated_at", "DESC");
+            }
+        } else {
+            qb.orderBy("available_url_new.updated_at", "DESC");
+        }
         return await paginate(qb, options);
     }
 
@@ -31,6 +61,18 @@ export class UrlsService {
             .andWhere("menu.menu_text IS NOT NULL");
         
         return await qb.getMany();
+    }
+
+    static async getControllers() {
+        const availableUrlRepo = AppDataSource.getRepository(AvailableUrl);
+        const qb = availableUrlRepo.createQueryBuilder("available_url_new")
+            .select("DISTINCT available_url_new.controller_name", "controller_name")
+            .where("available_url_new.controller_name IS NOT NULL")
+            .andWhere("available_url_new.controller_name != ''")
+            .orderBy("available_url_new.controller_name", "ASC");
+        
+        const result = await qb.getRawMany();
+        return result.map(r => r.controller_name);
     }
 
     static async addUrl(data: any) {

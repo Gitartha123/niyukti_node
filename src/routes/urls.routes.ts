@@ -19,4 +19,7 @@ router.post("/", validate(addUrlSchema), UrlsController.addUrl);
 // Route: GET /urls/menu
 router.get("/menu", UrlsController.getMenu);
 
+// Route: GET /urls/controllers
+router.get("/controllers", UrlsController.getControllers);
+
 export default router;

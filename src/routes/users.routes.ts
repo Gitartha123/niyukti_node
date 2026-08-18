@@ -11,6 +11,9 @@ router.use(authMiddleware, requireLevel0);
 // Route: GET /users/audit-trail
 router.get("/audit-trail", UsersController.getAuditLog);
 
+// Route: GET /users/audit-trail/filters
+router.get("/audit-trail/filters", UsersController.getAuditLogFilters);
+
 // Route: GET /users/levels
 router.get("/levels", UsersController.getLevels);
 
