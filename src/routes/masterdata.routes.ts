@@ -11,6 +11,9 @@ router.use(authMiddleware, requireLevel0);
 // Private route to get all fields
 router.get("/all-fields", MasterDataController.getAllFields);
 
+// Private route to get all fields filters
+router.get("/all-fields/filters", MasterDataController.getAllFieldsFilters);
+
 // Private route to get qualifications
 router.get("/qualifications", MasterDataController.getQualifications);
 

@@ -116,18 +116,152 @@ export class UsersService {
         };
     }
 
+    static async getLevelsFilters() {
+        const userLevelRepo = AppDataSource.getRepository(UserLevel);
+        
+        const levels = await userLevelRepo
+            .createQueryBuilder("user_level")
+            .select("DISTINCT user_level.level_name", "level_name")
+            .where("user_level.level_name IS NOT NULL")
+            .orderBy("user_level.level_name", "ASC")
+            .getRawMany();
+
+        return {
+            levelNames: levels.map(l => l.level_name)
+        };
+    }
+
     static async getLevels(options: PaginationOptions) {
         const userLevelRepo = AppDataSource.getRepository(UserLevel);
         const qb = userLevelRepo.createQueryBuilder("user_level");
         
+        if (options.search) {
+            qb.andWhere("LOWER(user_level.level_name) LIKE LOWER(:search)", { search: `%${options.search}%` });
+        }
+
+        if (options.filters) {
+            let parsedFilters: any;
+            try {
+                parsedFilters = typeof options.filters === 'string' ? JSON.parse(options.filters) : options.filters;
+            } catch (e) {
+                parsedFilters = {};
+            }
+
+            if (parsedFilters.levelName && Array.isArray(parsedFilters.levelName) && parsedFilters.levelName.length > 0) {
+                qb.andWhere("user_level.level_name IN (:...levelNames)", { levelNames: parsedFilters.levelName });
+            }
+        }
+
+        if (options.sortBy) {
+            const validColumns: Record<string, string> = {
+                levelId: "user_level.level_id",
+                levelName: "user_level.level_name"
+            };
+            
+            const dbColumn = validColumns[options.sortBy];
+            if (dbColumn) {
+                const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+                qb.orderBy(dbColumn, order);
+            } else {
+                qb.orderBy("user_level.level_id", "ASC");
+            }
+        } else {
+            qb.orderBy("user_level.level_id", "ASC");
+        }
+
         return await paginate(qb, options);
+    }
+
+    static async getDepartmentUsersFilters() {
+        const userMasterRepo = AppDataSource.getRepository(UserMaster);
+        
+        const designations = await userMasterRepo
+            .createQueryBuilder("user_master")
+            .select("DISTINCT user_master.designation", "designation")
+            .where("user_master.designation IS NOT NULL")
+            .orderBy("user_master.designation", "ASC")
+            .getRawMany();
+
+        const officeCodes = await userMasterRepo
+            .createQueryBuilder("user_master")
+            .select("DISTINCT user_master.office_code", "office_code")
+            .where("user_master.office_code IS NOT NULL")
+            .orderBy("user_master.office_code", "ASC")
+            .getRawMany();
+
+        const levels = await userMasterRepo
+            .createQueryBuilder("user_master")
+            .innerJoin("user_master.levelDetails", "user_level")
+            .select("DISTINCT user_level.level_name", "level_name")
+            .where("user_level.level_name IS NOT NULL")
+            .orderBy("user_level.level_name", "ASC")
+            .getRawMany();
+
+        return {
+            designations: designations.map(d => d.designation),
+            officeCodes: officeCodes.map(o => o.office_code),
+            activeStatuses: ["Active", "Inactive"],
+            userLevels: levels.map(l => l.level_name)
+        };
     }
 
     static async getDepartmentUsers(options: PaginationOptions) {
         const userMasterRepo = AppDataSource.getRepository(UserMaster);
         const qb = userMasterRepo.createQueryBuilder("user_master")
-            .innerJoinAndSelect("user_master.levelDetails", "user_level");
+            .leftJoinAndSelect("user_master.levelDetails", "user_level");
         
+        if (options.search) {
+            qb.andWhere("(LOWER(user_master.username) LIKE LOWER(:search) OR LOWER(user_master.name) LIKE LOWER(:search) OR LOWER(user_master.designation) LIKE LOWER(:search) OR LOWER(user_master.office_code) LIKE LOWER(:search) OR LOWER(user_level.level_name) LIKE LOWER(:search))", { search: `%${options.search}%` });
+        }
+
+        if (options.filters) {
+            let parsedFilters: any;
+            try {
+                parsedFilters = typeof options.filters === 'string' ? JSON.parse(options.filters) : options.filters;
+            } catch (e) {
+                parsedFilters = {};
+            }
+
+            if (parsedFilters.designation && Array.isArray(parsedFilters.designation) && parsedFilters.designation.length > 0) {
+                qb.andWhere("user_master.designation IN (:...designations)", { designations: parsedFilters.designation });
+            }
+
+            if (parsedFilters.officeName && Array.isArray(parsedFilters.officeName) && parsedFilters.officeName.length > 0) {
+                qb.andWhere("user_master.office_code IN (:...officeCodes)", { officeCodes: parsedFilters.officeName });
+            }
+
+            if (parsedFilters.activeStatus && Array.isArray(parsedFilters.activeStatus) && parsedFilters.activeStatus.length > 0) {
+                const activeVals = parsedFilters.activeStatus.map((s: string) => s === "Active" ? true : false);
+                qb.andWhere("user_master.active IN (:...activeVals)", { activeVals });
+            }
+
+            if (parsedFilters.userLevel && Array.isArray(parsedFilters.userLevel) && parsedFilters.userLevel.length > 0) {
+                qb.andWhere("user_level.level_name IN (:...userLevels)", { userLevels: parsedFilters.userLevel });
+            }
+        }
+
+        if (options.sortBy) {
+            const validColumns: Record<string, string> = {
+                userId: "user_master.user_id",
+                userName: "user_master.username",
+                name: "user_master.name",
+                designation: "user_master.designation",
+                officeName: "user_master.office_code",
+                activeStatus: "user_master.active",
+                userLevel: "user_level.level_name"
+            };
+            
+            const dbColumn = validColumns[options.sortBy];
+            if (dbColumn) {
+                const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
+                qb.orderBy(dbColumn, order);
+            } else {
+                qb.orderBy("user_master.user_id", "ASC");
+            }
+        } else {
+            qb.orderBy("user_master.user_id", "ASC");
+        }
+
         return await paginate(qb, options);
     }
 }

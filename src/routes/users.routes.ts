@@ -17,7 +17,13 @@ router.get("/audit-trail/filters", UsersController.getAuditLogFilters);
 // Route: GET /users/levels
 router.get("/levels", UsersController.getLevels);
 
+// Route: GET /users/levels/filters
+router.get("/levels/filters", UsersController.getLevelsFilters);
+
 // Route: GET /users/department
 router.get("/department", UsersController.getDepartmentUsers);
+
+// Route: GET /users/department/filters
+router.get("/department/filters", UsersController.getDepartmentUsersFilters);
 
 export default router;
