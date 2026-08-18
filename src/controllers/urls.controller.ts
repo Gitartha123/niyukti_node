@@ -22,4 +22,13 @@ export class UrlsController {
             next(error);
         }
     }
+
+    static async addUrl(req: Request, res: Response, next: NextFunction) {
+        try {
+            const result = await UrlsService.addUrl(req.body);
+            res.status(201).json({ message: "URL added successfully", data: result });
+        } catch (error) {
+            next(error);
+        }
+    }
 }
