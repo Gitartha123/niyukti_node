@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { UsersService } from "../services/users.service";
+import { UsersService } from "../../services/private/users.service";
 
 export class UsersController {
     static async getAuditLog(req: Request, res: Response, next: NextFunction) {

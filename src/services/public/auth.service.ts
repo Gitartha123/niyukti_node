@@ -1,5 +1,5 @@
-import { AppDataSource } from "../config/data-source";
-import { UserMaster } from "../models/UserMaster";
+import { AppDataSource } from "../../config/data-source";
+import { UserMaster } from "../../models/UserMaster";
 
 export const AuthService = {
     findUserForRegister: async (username: string) => {

@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { DashboardService } from "../services/dashboard.service";
+import { DashboardService } from "../../services/private/dashboard.service";
 
 export const getDashboardStats = async (req: Request, res: Response) => {
     try {

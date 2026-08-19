@@ -1,6 +1,6 @@
-import { AppDataSource } from "../config/data-source";
-import { OfficeMaster } from "../models/OfficeMaster";
-import { OfficeRecruitment } from "../models/OfficeRecruitment";
+import { AppDataSource } from "../../config/data-source";
+import { OfficeMaster } from "../../models/OfficeMaster";
+import { OfficeRecruitment } from "../../models/OfficeRecruitment";
 
 export const DashboardService = {
     getOfficeCount: async () => {

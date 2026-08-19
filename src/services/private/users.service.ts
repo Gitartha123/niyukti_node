@@ -1,8 +1,8 @@
-import { AppDataSource } from "../config/data-source";
-import { AccessLog } from "../models/AccessLog";
-import { UserLevel } from "../models/UserLevel";
-import { UserMaster } from "../models/UserMaster";
-import { paginate, PaginationOptions } from "../utils/pagination.util";
+import { AppDataSource } from "../../config/data-source";
+import { AccessLog } from "../../models/AccessLog";
+import { UserLevel } from "../../models/UserLevel";
+import { UserMaster } from "../../models/UserMaster";
+import { paginate, PaginationOptions } from "../../utils/pagination.util";
 
 export class UsersService {
     static async getAuditLog(options: PaginationOptions) {

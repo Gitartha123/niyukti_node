@@ -1,9 +1,9 @@
 import { Router } from "express";
-import { AuthController } from "../controllers/auth.controller";
-import { authMiddleware } from "../middlewares/auth.middleware";
-import { rateLimiter } from "../middlewares/rateLimiter.middleware";
-import { validate } from "../middlewares/validate.middleware";
-import { loginSchema, registerSchema } from "../schemas/auth.schema";
+import { AuthController } from "../../controllers/public/auth.controller";
+import { authMiddleware } from "../../middlewares/auth.middleware";
+import { rateLimiter } from "../../middlewares/rateLimiter.middleware";
+import { validate } from "../../middlewares/validate.middleware";
+import { loginSchema, registerSchema } from "../../schemas/auth.schema";
 
 const router = Router();
 

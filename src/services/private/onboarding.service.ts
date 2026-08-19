@@ -1,7 +1,7 @@
-import { AppDataSource } from "../config/data-source";
-import { RecruiterRegistration } from "../models/RecruiterRegistration";
-import { OfficeMaster } from "../models/OfficeMaster";
-import { paginate, PaginationOptions } from "../utils/pagination.util";
+import { AppDataSource } from "../../config/data-source";
+import { RecruiterRegistration } from "../../models/RecruiterRegistration";
+import { OfficeMaster } from "../../models/OfficeMaster";
+import { paginate, PaginationOptions } from "../../utils/pagination.util";
 
 export const OnboardingService = {
     getRecruitersFilters: async () => {

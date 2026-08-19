@@ -1,9 +1,9 @@
 import { Router } from "express";
-import { UrlsController } from "../controllers/urls.controller";
-import { authMiddleware } from "../middlewares/auth.middleware";
-import { requireLevel0 } from "../middlewares/role.middleware";
-import { validate } from "../middlewares/validate.middleware";
-import { addUrlSchema } from "../schemas/urls.schema";
+import { UrlsController } from "../../controllers/private/urls.controller";
+import { authMiddleware } from "../../middlewares/auth.middleware";
+import { requireLevel0 } from "../../middlewares/role.middleware";
+import { validate } from "../../middlewares/validate.middleware";
+import { addUrlSchema } from "../../schemas/urls.schema";
 
 const router = Router();
 

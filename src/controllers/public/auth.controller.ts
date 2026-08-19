@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import crypto from "crypto";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
-import { AuthService } from "../services/auth.service";
+import { AuthService } from "../../services/public/auth.service";
 
 const PRIVATE_KEY = process.env.RSA_PRIVATE_KEY?.replace(/\\n/g, '\n') || "";
 const JWT_SECRET = process.env.JWT_SECRET || "";

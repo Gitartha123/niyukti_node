@@ -1,7 +1,7 @@
 import { Router } from "express";
-import { OnboardingController } from "../controllers/onboarding.controller";
-import { authMiddleware } from "../middlewares/auth.middleware";
-import { requireLevel0 } from "../middlewares/role.middleware";
+import { OnboardingController } from "../../controllers/private/onboarding.controller";
+import { authMiddleware } from "../../middlewares/auth.middleware";
+import { requireLevel0 } from "../../middlewares/role.middleware";
 
 const router = Router();
 

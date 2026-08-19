@@ -1,5 +1,5 @@
 import { Request, Response, NextFunction } from "express";
-import { UrlsService } from "../services/urls.service";
+import { UrlsService } from "../../services/private/urls.service";
 
 export class UrlsController {
     static async getUrls(req: Request, res: Response, next: NextFunction) {

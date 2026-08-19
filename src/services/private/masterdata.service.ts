@@ -1,10 +1,10 @@
-import { AppDataSource } from "../config/data-source";
-import { AllFields } from "../models/AllFields";
-import { QualificationName } from "../models/QualificationName";
-import { DocName } from "../models/DocName";
-import { RCategory } from "../models/RCategory";
-import { RejectionGround } from "../models/RejectionGround";
-import { paginate, PaginationOptions } from "../utils/pagination.util";
+import { AppDataSource } from "../../config/data-source";
+import { AllFields } from "../../models/AllFields";
+import { QualificationName } from "../../models/QualificationName";
+import { DocName } from "../../models/DocName";
+import { RCategory } from "../../models/RCategory";
+import { RejectionGround } from "../../models/RejectionGround";
+import { paginate, PaginationOptions } from "../../utils/pagination.util";
 
 export const MasterDataService = {
     getAllFieldsFilters: async () => {

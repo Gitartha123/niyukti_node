@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { MasterDataService } from "../services/masterdata.service";
+import { MasterDataService } from "../../services/private/masterdata.service";
 
 export const MasterDataController = {
     getAllFieldsFilters: async (req: Request, res: Response): Promise<any> => {

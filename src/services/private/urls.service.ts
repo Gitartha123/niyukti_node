@@ -1,8 +1,8 @@
-import { AppDataSource } from "../config/data-source";
-import { AvailableUrl } from "../models/AvailableUrl";
-import { Menu } from "../models/Menu";
-import { MenuUrlMapping } from "../models/MenuUrlMapping";
-import { paginate, PaginationOptions } from "../utils/pagination.util";
+import { AppDataSource } from "../../config/data-source";
+import { AvailableUrl } from "../../models/AvailableUrl";
+import { Menu } from "../../models/Menu";
+import { MenuUrlMapping } from "../../models/MenuUrlMapping";
+import { paginate, PaginationOptions } from "../../utils/pagination.util";
 
 export class UrlsService {
     static async getUrls(options: PaginationOptions) {

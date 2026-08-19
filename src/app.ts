@@ -2,12 +2,13 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
-import authRoutes from "./routes/auth.routes";
-import dashboardRoutes from "./routes/dashboard.routes";
-import onboardingRoutes from "./routes/onboarding.routes";
-import masterdataRoutes from "./routes/masterdata.routes";
-import usersRoutes from "./routes/users.routes";
-import urlsRoutes from "./routes/urls.routes";
+import authRoutes from "./routes/public/auth.routes";
+import dashboardRoutes from "./routes/private/dashboard.routes";
+import onboardingRoutes from "./routes/private/onboarding.routes";
+import masterdataRoutes from "./routes/private/masterdata.routes";
+import usersRoutes from "./routes/private/users.routes";
+import urlsRoutes from "./routes/private/urls.routes";
+import commonRoutes from "./routes/private/common.routes";
 import cookieParser from "cookie-parser";
 import { errorHandler } from "./middlewares/error.middleware";
 
@@ -46,6 +47,7 @@ app.use("/api/onboarding", onboardingRoutes);
 app.use("/api/master-data", masterdataRoutes);
 app.use("/api/users", usersRoutes);
 app.use("/api/auth-matrix/urls", urlsRoutes);
+app.use("/api/common", commonRoutes);
 
 // Global Error Handler Middleware (must be the last middleware)
 app.use(errorHandler);

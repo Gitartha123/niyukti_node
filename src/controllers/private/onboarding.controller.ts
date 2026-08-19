@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { OnboardingService } from "../services/onboarding.service";
+import { OnboardingService } from "../../services/private/onboarding.service";
 
 export const OnboardingController = {
     getRecruiterDetailsFilters: async (req: Request, res: Response): Promise<any> => {
