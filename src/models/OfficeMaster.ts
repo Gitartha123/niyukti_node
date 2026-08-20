@@ -5,10 +5,10 @@ export class OfficeMaster {
     @PrimaryColumn({ type: "int", nullable: false })
     office_id!: number;
 
-    @Column({ type: "varchar", length: 100, nullable: false })
+    @Column({ type: "varchar", length: 100, unique: true, nullable: false })
     office_name!: string;
 
-    @Column({ type: "varchar", length: 15, nullable: false })
+    @Column({ type: "varchar", length: 15, unique: true, nullable: false })
     office_code!: string;
 
     @Column({ type: "varchar", length: 200, nullable: false })
@@ -26,6 +26,6 @@ export class OfficeMaster {
     @Column({ type: "varchar", length: 100, nullable: false })
     office_email!: string;
 
-    @Column({ type: "varchar", length: 15, nullable: true })
+    @Column({ type: "varchar", length: 15, unique: true, nullable: true })
     office_admin!: string | null;
 }

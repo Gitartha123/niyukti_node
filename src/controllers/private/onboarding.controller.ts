@@ -85,5 +85,26 @@ export const OnboardingController = {
             console.error("Error in getOfficeList:", error);
             return res.status(500).json({ message: "Server error fetching office list" });
         }
+    },
+
+    createOffice: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const officeData = req.body;
+            
+            if (!officeData.office_code || !officeData.office_name || !officeData.office_address || !officeData.district) {
+                return res.status(400).json({ message: "Missing required fields" });
+            }
+            
+            const savedOffice = await OnboardingService.createOffice(officeData);
+            
+            // Return early for fast response
+            return res.status(201).json({ message: "Office created successfully. User and Master Data processing in background.", office_id: savedOffice.office_id });
+        } catch (error: any) {
+            console.error("Error in createOffice:", error);
+            if (error.message === "Details already used.") {
+                return res.status(409).json({ message: error.message });
+            }
+            return res.status(500).json({ message: "Server error creating office" });
+        }
     }
 };

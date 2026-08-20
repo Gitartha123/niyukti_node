@@ -127,6 +127,8 @@ export const AuthController = {
                     username: user.username,
                     name: user.name,
                     role: user.user_level,
+                    office_id: user.office_id,
+                    user_level: user.user_level,
                     first_login: user.first_login_flag
                 }
             });
@@ -155,6 +157,8 @@ export const AuthController = {
                     username: user.username,
                     name: user.name,
                     role: user.user_level,
+                    office_id: user.office_id,
+                    user_level: user.user_level,
                 }
             });
         } catch (error) {

@@ -2,6 +2,8 @@ import { Router } from "express";
 import { OnboardingController } from "../../controllers/private/onboarding.controller";
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { requireLevel0 } from "../../middlewares/role.middleware";
+import { validate } from "../../middlewares/validate.middleware";
+import { addOfficeSchema } from "../../schemas/onboarding.schema";
 
 const router = Router();
 
@@ -19,5 +21,8 @@ router.get("/office-list", OnboardingController.getOfficeList);
 
 // Private route to get office list filters
 router.get("/office-list/filters", OnboardingController.getOfficeListFilters);
+
+// Private route to create a new office
+router.post("/office", validate(addOfficeSchema), OnboardingController.createOffice);
 
 export default router;

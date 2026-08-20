@@ -87,10 +87,10 @@ export const MasterDataService = {
                 const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
                 queryBuilder.orderBy(dbColumn, order);
             } else {
-                queryBuilder.orderBy("qual.q_id", "ASC");
+                queryBuilder.orderBy("qual.q_id", "DESC");
             }
         } else {
-            queryBuilder.orderBy("qual.q_id", "ASC");
+            queryBuilder.orderBy("qual.q_id", "DESC");
         }
 
         return await paginate(queryBuilder, options);
@@ -118,13 +118,46 @@ export const MasterDataService = {
                 const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
                 queryBuilder.orderBy(dbColumn, order);
             } else {
-                queryBuilder.orderBy("doc.slno", "ASC");
+                queryBuilder.orderBy("doc.slno", "DESC");
             }
         } else {
-            queryBuilder.orderBy("doc.slno", "ASC");
+            queryBuilder.orderBy("doc.slno", "DESC");
         }
 
         return await paginate(queryBuilder, options);
+    },
+
+    createDocument: async (data: { docname: string, doc_display: string }) => {
+        const queryRunner = AppDataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+        
+        try {
+            const result = await queryRunner.manager.createQueryBuilder(DocName, "doc")
+                .select("MAX(doc.slno)", "max")
+                .getRawOne();
+                
+            const nextId = (result?.max || 0) + 1;
+            
+            const newDoc = queryRunner.manager.create(DocName, {
+                slno: nextId,
+                docname: data.docname,
+                doc_display: data.doc_display,
+                office_id: 0,
+                post_code: 0,
+                doc_size: 0
+            });
+            
+            await queryRunner.manager.save(newDoc);
+            await queryRunner.commitTransaction();
+            
+            return newDoc;
+        } catch (error) {
+            await queryRunner.rollbackTransaction();
+            throw error;
+        } finally {
+            await queryRunner.release();
+        }
     },
 
     getReservationCategories: async (options: PaginationOptions) => {
@@ -157,6 +190,39 @@ export const MasterDataService = {
         return await paginate(queryBuilder, options);
     },
 
+    createReservationCategory: async (data: { category: string, office_id?: number | string }) => {
+        const queryRunner = AppDataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+        
+        try {
+            const result = await queryRunner.manager.createQueryBuilder(RCategory, "rcat")
+                .select("MAX(rcat.id)", "max")
+                .getRawOne();
+                
+            const nextId = (result?.max || 0) + 1;
+            
+            const newCategory = queryRunner.manager.create(RCategory, {
+                id: nextId,
+                category: data.category,
+                office_id: Number(data.office_id) || 0,
+                post_code: 0,
+                age_min: 0,
+                age_max: 0
+            });
+            
+            await queryRunner.manager.save(newCategory);
+            await queryRunner.commitTransaction();
+            
+            return newCategory;
+        } catch (error) {
+            await queryRunner.rollbackTransaction();
+            throw error;
+        } finally {
+            await queryRunner.release();
+        }
+    },
+
     getRejectionGrounds: async (options: PaginationOptions) => {
         const rejectionRepo = AppDataSource.getRepository(RejectionGround);
 
@@ -165,6 +231,10 @@ export const MasterDataService = {
 
         if (options.search) {
             queryBuilder.andWhere("(LOWER(CAST(rg.post_code AS CHAR)) LIKE LOWER(:search) OR LOWER(rg.ground) LIKE LOWER(:search))", { search: `%${options.search}%` });
+        }
+
+        if (options.officeId) {
+            queryBuilder.andWhere("rg.office_id = :officeId", { officeId: options.officeId });
         }
 
         if (options.sortBy) {
@@ -187,5 +257,73 @@ export const MasterDataService = {
         }
 
         return await paginate(queryBuilder, options);
+    },
+
+    createQualification: async (data: { q_name: string, q_displayname: string }) => {
+        const queryRunner = AppDataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+        
+        try {
+            const result = await queryRunner.manager.createQueryBuilder(QualificationName, "qual")
+                .select("MAX(qual.q_id)", "max")
+                .getRawOne();
+                
+            const nextId = (result?.max || 0) + 1;
+            
+            const newQual = queryRunner.manager.create(QualificationName, {
+                q_id: nextId,
+                q_name: data.q_name,
+                q_displayname: data.q_displayname,
+                office_id: 0,
+                post_code: 0
+            });
+            
+            await queryRunner.manager.save(newQual);
+            await queryRunner.commitTransaction();
+            
+            return newQual;
+        } catch (error) {
+            await queryRunner.rollbackTransaction();
+            throw error;
+        } finally {
+            await queryRunner.release();
+        }
+    },
+
+    createRejectionGround: async (data: { ground: string, post_code: string | number, office_id?: number | string }) => {
+        const queryRunner = AppDataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+        
+        try {
+            const result = await queryRunner.manager.createQueryBuilder(RejectionGround, "rg")
+                .select("MAX(rg.g_id)", "max")
+                .where("rg.office_id = :officeId", { officeId: Number(data.office_id) || 0 })
+                .getRawOne();
+                
+            const nextId = (result?.max || 0) + 1;
+            
+            const newGround = queryRunner.manager.create(RejectionGround, {
+                g_id: nextId,
+                ground: data.ground,
+                post_code: Number(data.post_code),
+                office_id: Number(data.office_id) || 0
+            });
+            
+            await queryRunner.manager.insert(RejectionGround, newGround);
+            await queryRunner.commitTransaction();
+            
+            return newGround;
+        } catch (error: any) {
+            await queryRunner.rollbackTransaction();
+            
+            if (error.code === 'ER_DUP_ENTRY' || error.errno === 1062) {
+                throw new Error("Rejection ground details already used.");
+            }
+            throw error;
+        } finally {
+            await queryRunner.release();
+        }
     }
 };

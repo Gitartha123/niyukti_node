@@ -11,6 +11,8 @@ import { DocName } from "../models/DocName";
 import { RCategory } from "../models/RCategory";
 import { RejectionGround } from "../models/RejectionGround";
 import { StateMaster } from "../models/StateMaster";
+import { MasterData } from "../models/MasterData";
+import { Post } from "../models/Post";
 
 import { UserTable } from "../models/UserTable";
 import { AccessLog } from "../models/AccessLog";
@@ -30,7 +32,7 @@ export const AppDataSource = new DataSource({
     database: process.env.DB_DATABASE || "niyukti",
     synchronize: false,
     logging: false,
-    entities: [UserMaster, OfficeRecruitment, OfficeMaster, RecruiterRegistration, AllFields, QualificationName, DocName, RCategory, RejectionGround, UserTable, AccessLog, UserLevel, AvailableUrl, Menu, MenuUrlMapping, StateMaster],
+    entities: [UserMaster, OfficeRecruitment, OfficeMaster, RecruiterRegistration, AllFields, QualificationName, DocName, RCategory, RejectionGround, UserTable, AccessLog, UserLevel, AvailableUrl, Menu, MenuUrlMapping, StateMaster, MasterData, Post],
     migrations: [],
     subscribers: [],
 });

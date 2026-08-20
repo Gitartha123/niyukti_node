@@ -2,6 +2,9 @@ import { AppDataSource } from "../../config/data-source";
 import { RecruiterRegistration } from "../../models/RecruiterRegistration";
 import { OfficeMaster } from "../../models/OfficeMaster";
 import { paginate, PaginationOptions } from "../../utils/pagination.util";
+import { UserMaster } from "../../models/UserMaster";
+import { MasterData } from "../../models/MasterData";
+import bcrypt from "bcrypt";
 
 export const OnboardingService = {
     getRecruitersFilters: async () => {
@@ -165,5 +168,96 @@ export const OnboardingService = {
         }
 
         return await paginate(queryBuilder, options);
+    },
+
+    createOffice: async (officeData: any) => {
+        const officeRepo = AppDataSource.getRepository(OfficeMaster);
+
+        // Check for unique office_code and office_name concurrently
+        const [existingCode, existingName] = await Promise.all([
+            officeRepo.findOne({ where: { office_code: officeData.office_code } }),
+            officeRepo.findOne({ where: { office_name: officeData.office_name } })
+        ]);
+
+        if (existingCode) throw new Error("Details already used.");
+        if (existingName) throw new Error("Details already used.");
+
+        const queryRunner = AppDataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+
+        try {
+            // Run Max ID query and Bcrypt hash concurrently to save time
+            const [result, passwordHash] = await Promise.all([
+                queryRunner.manager.createQueryBuilder(OfficeMaster, "office")
+                    .select("MAX(office.office_id)", "max")
+                    .getRawOne(),
+                bcrypt.hash("admin", 10)
+            ]);
+            
+            const of_id = (result?.max || 0) + 1;
+            const admin_user = `${officeData.office_code}01`;
+
+            // 1. Create new office record
+            const newOffice = queryRunner.manager.create(OfficeMaster, {
+                office_id: of_id,
+                office_name: officeData.office_name,
+                office_code: officeData.office_code,
+                office_address: officeData.office_address,
+                district: officeData.district,
+                state_code: officeData.state || officeData.state_code,
+                rec_enable: parseInt(officeData.rec_enable) || 0,
+                office_email: officeData.office_email,
+                office_admin: admin_user
+            });
+            await queryRunner.manager.save(newOffice);
+
+            // 2. Create User record
+            const newUser = queryRunner.manager.create(UserMaster, {
+                username: admin_user,
+                password: passwordHash,
+                name: "Office Admin",
+                designation: "",
+                office_id: of_id,
+                office_code: officeData.office_code,
+                mobile: "",
+                email: officeData.office_email,
+                active: true,
+                user_level: 1,
+                login_failure_count: 0,
+                first_login_flag: false
+            });
+            await queryRunner.manager.save(newUser);
+
+            // 3. Create Master Data
+            const start = new Date();
+            const end = new Date();
+            end.setDate(end.getDate() + 365);
+            
+            const newMasterData = queryRunner.manager.create(MasterData, {
+                office_id: of_id,
+                office_code: officeData.office_code,
+                office_name: officeData.office_name,
+                r_provider: officeData.office_address,
+                district: officeData.district,
+                r_details: "Please Update your recruitment details",
+                start: start,
+                end: end,
+                office_email: officeData.office_email,
+                header_text: "Please update your text",
+                db_name: ""
+            });
+            await queryRunner.manager.save(newMasterData);
+
+            // Commit all three inserts
+            await queryRunner.commitTransaction();
+            
+            return newOffice;
+        } catch (error) {
+            await queryRunner.rollbackTransaction();
+            throw error;
+        } finally {
+            await queryRunner.release();
+        }
     }
 };

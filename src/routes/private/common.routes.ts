@@ -11,4 +11,7 @@ router.use(authMiddleware, requireLevel0);
 // Private route to get states
 router.get("/states", CommonController.getStates);
 
+// Private route to get posts
+router.get("/posts", CommonController.getPosts);
+
 export default router;
