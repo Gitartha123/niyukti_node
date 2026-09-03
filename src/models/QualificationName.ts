@@ -1,8 +1,8 @@
-import { Entity, PrimaryColumn, Column } from "typeorm";
+import { Entity, Column, PrimaryGeneratedColumn } from "typeorm";
 
 @Entity("qualification_name")
 export class QualificationName {
-    @PrimaryColumn({ type: "int", nullable: false })
+    @PrimaryGeneratedColumn({ type: "int" })
     q_id!: number;
 
     @Column({ type: "int", nullable: false })

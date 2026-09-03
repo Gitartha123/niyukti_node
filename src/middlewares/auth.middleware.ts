@@ -67,9 +67,21 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
       { expiresIn: "15m" }
     );
 
+    // Generate new CSRF Token
+    const crypto = await import("crypto");
+    const newCsrfToken = crypto.randomUUID();
+
     // Set it in cookies
     res.cookie("accessToken", newAccessToken, {
       httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/",
+      maxAge: 15 * 60 * 1000 // 15 minutes
+    });
+
+    res.cookie("XSRF-TOKEN", newCsrfToken, {
+      httpOnly: false,
       secure: process.env.NODE_ENV === "production",
       sameSite: "strict",
       path: "/",

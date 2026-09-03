@@ -2,7 +2,7 @@ import { Entity, PrimaryColumn, Column, PrimaryGeneratedColumn } from "typeorm";
 
 @Entity("office_master")
 export class OfficeMaster {
-    @PrimaryColumn({ type: "int", nullable: false })
+    @PrimaryGeneratedColumn({ type: "int" })
     office_id!: number;
 
     @Column({ type: "varchar", length: 100, unique: true, nullable: false })

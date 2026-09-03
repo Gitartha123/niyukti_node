@@ -1,8 +1,8 @@
-import { Entity, PrimaryColumn, Column } from "typeorm";
+import { Entity, Column, PrimaryGeneratedColumn } from "typeorm";
 
 @Entity("doc_name")
 export class DocName {
-    @PrimaryColumn({ type: "int", nullable: false })
+    @PrimaryGeneratedColumn({ type: "int" })
     slno!: number;
 
     @Column({ type: "int", nullable: false })

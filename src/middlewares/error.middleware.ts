@@ -11,12 +11,17 @@ export const errorHandler = (err: any, req: Request, res: Response, next: NextFu
         statusCode = 400;
         message = "Validation failed";
         fieldErrors = {};
-        err.errors.forEach((e: any) => {
-            const path = e.path.join('.');
-            if (path) {
-                fieldErrors![path] = e.message;
-            }
-        });
+        const errorsList = err.errors || err.issues || [];
+        if (Array.isArray(errorsList)) {
+            errorsList.forEach((e: any) => {
+                if (e && e.path) {
+                    const path = e.path.join('.');
+                    if (path) {
+                        fieldErrors![path] = e.message;
+                    }
+                }
+            });
+        }
     }
 
     // Log error details for the server console

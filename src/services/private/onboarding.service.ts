@@ -172,35 +172,19 @@ export const OnboardingService = {
 
     createOffice: async (officeData: any) => {
         const officeRepo = AppDataSource.getRepository(OfficeMaster);
-
-        // Check for unique office_code and office_name concurrently
-        const [existingCode, existingName] = await Promise.all([
-            officeRepo.findOne({ where: { office_code: officeData.office_code } }),
-            officeRepo.findOne({ where: { office_name: officeData.office_name } })
-        ]);
-
-        if (existingCode) throw new Error("Details already used.");
-        if (existingName) throw new Error("Details already used.");
+        const bcrypt = await import("bcrypt");
 
         const queryRunner = AppDataSource.createQueryRunner();
         await queryRunner.connect();
         await queryRunner.startTransaction();
 
         try {
-            // Run Max ID query and Bcrypt hash concurrently to save time
-            const [result, passwordHash] = await Promise.all([
-                queryRunner.manager.createQueryBuilder(OfficeMaster, "office")
-                    .select("MAX(office.office_id)", "max")
-                    .getRawOne(),
-                bcrypt.hash("admin", 10)
-            ]);
-            
-            const of_id = (result?.max || 0) + 1;
+            const passwordHash = await bcrypt.hash("admin", 10);
             const admin_user = `${officeData.office_code}01`;
 
             // 1. Create new office record
+            // office_id is now generated automatically by the database via AUTO_INCREMENT
             const newOffice = queryRunner.manager.create(OfficeMaster, {
-                office_id: of_id,
                 office_name: officeData.office_name,
                 office_code: officeData.office_code,
                 office_address: officeData.office_address,
@@ -211,6 +195,9 @@ export const OnboardingService = {
                 office_admin: admin_user
             });
             await queryRunner.manager.save(newOffice);
+            
+            // We need the new office_id for the subsequent records
+            const of_id = newOffice.office_id;
 
             // 2. Create User record
             const newUser = queryRunner.manager.create(UserMaster, {
@@ -253,8 +240,14 @@ export const OnboardingService = {
             await queryRunner.commitTransaction();
             
             return newOffice;
-        } catch (error) {
+        } catch (error: any) {
             await queryRunner.rollbackTransaction();
+            
+            // Catch unique constraint violations for office_code or office_name
+            if (error.code === 'ER_DUP_ENTRY' || error.errno === 1062) {
+                throw new Error("Details already used.");
+            }
+            
             throw error;
         } finally {
             await queryRunner.release();

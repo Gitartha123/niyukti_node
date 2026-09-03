@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { UsersService } from "../../services/private/users.service";
+import { validatePassword } from "../../utils/passwordPolicy.util";
 
 export class UsersController {
     static async getAuditLog(req: Request, res: Response, next: NextFunction) {
@@ -101,6 +102,31 @@ export class UsersController {
             res.status(200).json(result);
         } catch (error) {
             next(error);
+        }
+    }
+
+    static async createDepartmentUser(req: Request, res: Response, next: NextFunction): Promise<any> {
+        try {
+            const userData = req.body;
+            const newUser = await UsersService.createDepartmentUser(userData);
+            return res.status(201).json({ message: "User created successfully", user: { user_id: newUser.user_id, username: newUser.username } });
+        } catch (error: any) {
+            console.error("Error creating user:", error);
+            return res.status(500).json({ message: error.message || "Server error creating user" });
+        }
+    }
+
+    static async createUserLevel(req: Request, res: Response, next: NextFunction): Promise<any> {
+        try {
+            const data = req.body;
+            const newLevel = await UsersService.createUserLevel(data);
+            return res.status(201).json({ message: "User level created successfully", level: { level_id: newLevel.level_id, level_name: newLevel.level_name } });
+        } catch (error: any) {
+            console.error("Error creating user level:", error);
+            if (error.message === "Level name already used.") {
+                return res.status(409).json({ message: error.message });
+            }
+            return res.status(500).json({ message: error.message || "Server error creating user level" });
         }
     }
 }

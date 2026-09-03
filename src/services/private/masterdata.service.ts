@@ -133,14 +133,7 @@ export const MasterDataService = {
         await queryRunner.startTransaction();
         
         try {
-            const result = await queryRunner.manager.createQueryBuilder(DocName, "doc")
-                .select("MAX(doc.slno)", "max")
-                .getRawOne();
-                
-            const nextId = (result?.max || 0) + 1;
-            
             const newDoc = queryRunner.manager.create(DocName, {
-                slno: nextId,
                 docname: data.docname,
                 doc_display: data.doc_display,
                 office_id: 0,
@@ -265,14 +258,7 @@ export const MasterDataService = {
         await queryRunner.startTransaction();
         
         try {
-            const result = await queryRunner.manager.createQueryBuilder(QualificationName, "qual")
-                .select("MAX(qual.q_id)", "max")
-                .getRawOne();
-                
-            const nextId = (result?.max || 0) + 1;
-            
             const newQual = queryRunner.manager.create(QualificationName, {
-                q_id: nextId,
                 q_name: data.q_name,
                 q_displayname: data.q_displayname,
                 office_id: 0,

@@ -1,8 +1,8 @@
-import { Entity, PrimaryColumn, Column } from "typeorm";
+import { Entity, PrimaryGeneratedColumn, Column } from "typeorm";
 
 @Entity("user_level")
 export class UserLevel {
-    @PrimaryColumn({ type: "int" })
+    @PrimaryGeneratedColumn({ type: "int" })
     level_id!: number;
 
     @Column({ type: "int", nullable: false })

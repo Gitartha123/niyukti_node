@@ -11,6 +11,10 @@ import urlsRoutes from "./routes/private/urls.routes";
 import commonRoutes from "./routes/private/common.routes";
 import cookieParser from "cookie-parser";
 import { errorHandler } from "./middlewares/error.middleware";
+import { csrfMiddleware } from "./middlewares/csrf.middleware";
+import rateLimit from "express-rate-limit";
+import hpp from "hpp";
+import { xssMiddleware } from "./middlewares/xss.middleware";
 
 const app = express();
 
@@ -32,16 +36,51 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
 
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
-app.use(helmet());
+
+// Apply helmet with explicit API-focused security headers
+app.use(helmet({
+    contentSecurityPolicy: {
+        directives: {
+            defaultSrc: ["'none'"], // API doesn't need to load any assets
+        },
+    },
+    crossOriginResourcePolicy: { policy: "cross-origin" }, // Ensure frontend on different port can read responses
+    strictTransportSecurity: {
+        maxAge: 31536000, // 1 year in seconds
+        includeSubDomains: true,
+        preload: true,
+    },
+    xFrameOptions: { action: "deny" }, // APIs should never be embedded in iframes
+    xPoweredBy: false, // Disable the X-Powered-By header (already disabled by default in Helmet, but good to be explicit)
+}));
+
 app.use(morgan("dev"));
+
+// Prevent Cross-Site Scripting (XSS) by sanitizing user input
+app.use(xssMiddleware);
+
+// Prevent HTTP Parameter Pollution
+app.use(hpp());
+
+// Global Rate Limiter: 10000 requests per 15 minutes
+const globalLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10000,
+    message: { message: "Too many requests from this IP, please try again after 15 minutes." }
+});
+app.use(globalLimiter);
 
 // Basic health check route
 app.get("/health", (req, res) => {
     res.status(200).json({ status: "OK", message: "Service is running" });
 });
 
-// Add other routes here later
+// Public routes
 app.use("/api/auth", authRoutes);
+
+// Apply CSRF protection to all private routes
+app.use(csrfMiddleware);
+
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/onboarding", onboardingRoutes);
 app.use("/api/master-data", masterdataRoutes);

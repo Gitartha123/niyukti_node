@@ -3,6 +3,7 @@ import crypto from "crypto";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { AuthService } from "../../services/public/auth.service";
+import { UrlsService } from "../../services/private/urls.service";
 
 const PRIVATE_KEY = process.env.RSA_PRIVATE_KEY?.replace(/\\n/g, '\n') || "";
 const JWT_SECRET = process.env.JWT_SECRET || "";
@@ -67,7 +68,7 @@ export const AuthController = {
             }
 
             if (user.active !== true) {
-                return res.status(403).json({ message: "User account is disabled" });
+                return res.status(401).json({ message: "User account is disabled" });
             }
 
             // 3. Verify using Bcrypt
@@ -102,6 +103,9 @@ export const AuthController = {
                 { expiresIn: "7d" }
             );
 
+            // Generate CSRF Token
+            const csrfToken = crypto.randomUUID();
+
             // Send tokens as HTTP-only cookies
             res.cookie("accessToken", accessToken, {
                 httpOnly: true,
@@ -119,6 +123,18 @@ export const AuthController = {
                 maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
             });
 
+            // Set CSRF token in a non-HttpOnly cookie so frontend can read it
+            res.cookie("XSRF-TOKEN", csrfToken, {
+                httpOnly: false,
+                secure: process.env.NODE_ENV === "production",
+                sameSite: "strict",
+                path: "/",
+                maxAge: 15 * 60 * 1000 // 15 minutes
+            });
+
+            // Get permitted routes
+            const permittedRoutes = await UrlsService.getPermittedRoutePathsForUser(user.user_level);
+
             return res.status(200).json({
                 message: "Login successful",
                 token: accessToken, // Keeping this in the body just in case your frontend currently relies on it
@@ -129,7 +145,8 @@ export const AuthController = {
                     role: user.user_level,
                     office_id: user.office_id,
                     user_level: user.user_level,
-                    first_login: user.first_login_flag
+                    first_login: user.first_login_flag,
+                    permitted_routes: permittedRoutes
                 }
             });
         } catch (error) {
@@ -151,6 +168,8 @@ export const AuthController = {
                 return res.status(401).json({ message: "User not found or disabled" });
             }
 
+            const permittedRoutes = await UrlsService.getPermittedRoutePathsForUser(user.user_level);
+
             return res.status(200).json({
                 user: {
                     user_id: user.user_id,
@@ -159,6 +178,7 @@ export const AuthController = {
                     role: user.user_level,
                     office_id: user.office_id,
                     user_level: user.user_level,
+                    permitted_routes: permittedRoutes
                 }
             });
         } catch (error) {
@@ -180,6 +200,12 @@ export const AuthController = {
         });
         res.clearCookie("refreshToken", {
             httpOnly: true,
+            secure: process.env.NODE_ENV === "production",
+            sameSite: "strict",
+            path: "/"
+        });
+        res.clearCookie("XSRF-TOKEN", {
+            httpOnly: false,
             secure: process.env.NODE_ENV === "production",
             sameSite: "strict",
             path: "/"

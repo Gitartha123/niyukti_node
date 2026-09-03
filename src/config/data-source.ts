@@ -13,13 +13,13 @@ import { RejectionGround } from "../models/RejectionGround";
 import { StateMaster } from "../models/StateMaster";
 import { MasterData } from "../models/MasterData";
 import { Post } from "../models/Post";
-
 import { UserTable } from "../models/UserTable";
 import { AccessLog } from "../models/AccessLog";
 import { UserLevel } from "../models/UserLevel";
-import { AvailableUrl } from "../models/AvailableUrl";
-import { Menu } from "../models/Menu";
-import { MenuUrlMapping } from "../models/MenuUrlMapping";
+import { AuthMenu } from "../models/AuthMenu";
+import { AuthMenuItem } from "../models/AuthMenuItem";
+import { AuthRoute } from "../models/AuthRoute";
+import { AuthRoutePermission } from "../models/AuthRoutePermission";
 
 dotenv.config();
 
@@ -32,7 +32,7 @@ export const AppDataSource = new DataSource({
     database: process.env.DB_DATABASE || "niyukti",
     synchronize: false,
     logging: false,
-    entities: [UserMaster, OfficeRecruitment, OfficeMaster, RecruiterRegistration, AllFields, QualificationName, DocName, RCategory, RejectionGround, UserTable, AccessLog, UserLevel, AvailableUrl, Menu, MenuUrlMapping, StateMaster, MasterData, Post],
+    entities: [UserMaster, OfficeRecruitment, OfficeMaster, RecruiterRegistration, AllFields, QualificationName, DocName, RCategory, RejectionGround, UserTable, AccessLog, UserLevel, StateMaster, MasterData, Post, AuthMenu, AuthMenuItem, AuthRoute, AuthRoutePermission],
     migrations: [],
     subscribers: [],
 });
