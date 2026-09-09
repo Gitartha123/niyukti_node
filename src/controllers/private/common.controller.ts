@@ -1,5 +1,7 @@
 import { Request, Response } from "express";
 import { CommonService } from "../../services/private/common.service";
+import { AppDataSource } from "../../config/data-source";
+import { UserMaster } from "../../models/UserMaster";
 
 export const CommonController = {
     getStates: async (req: Request, res: Response): Promise<any> => {
@@ -25,7 +27,20 @@ export const CommonController = {
 
     getOffices: async (req: Request, res: Response): Promise<any> => {
         try {
-            const officeId = req.query.office_id ? Number(req.query.office_id) : undefined;
+            let officeId = req.query.office_id ? Number(req.query.office_id) : undefined;
+            
+            // If user is System Admin, enforce their own officeId
+            if (req.user && req.user.userLevel === 1) {
+                officeId = req.user.officeId;
+                if (!officeId) {
+                    const userMasterRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userMasterRepo.findOne({ where: { user_id: req.user.userId } });
+                    if (user) {
+                        officeId = user.office_id;
+                    }
+                }
+            }
+            
             const results = await CommonService.getOffices(officeId);
             return res.status(200).json(results);
         } catch (error) {

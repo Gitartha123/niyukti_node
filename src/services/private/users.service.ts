@@ -174,28 +174,46 @@ export class UsersService {
         return await paginate(qb, options);
     }
 
-    static async getDepartmentUsersFilters() {
+    static async getDepartmentUsersFilters(options?: { userLevelId?: number; officeId?: number }) {
         const userMasterRepo = AppDataSource.getRepository(UserMaster);
         
-        const designations = await userMasterRepo
+        let designationsQb = userMasterRepo
             .createQueryBuilder("user_master")
             .select("DISTINCT user_master.designation", "designation")
-            .where("user_master.designation IS NOT NULL")
+            .where("user_master.designation IS NOT NULL");
+            
+        if (options?.userLevelId === 1 && options?.officeId) {
+            designationsQb = designationsQb.andWhere("user_master.office_id = :officeId", { officeId: options.officeId });
+        }
+        
+        const designations = await designationsQb
             .orderBy("user_master.designation", "ASC")
             .getRawMany();
 
-        const officeCodes = await userMasterRepo
+        let officeCodesQb = userMasterRepo
             .createQueryBuilder("user_master")
             .select("DISTINCT user_master.office_code", "office_code")
-            .where("user_master.office_code IS NOT NULL")
+            .where("user_master.office_code IS NOT NULL");
+            
+        if (options?.userLevelId === 1 && options?.officeId) {
+            officeCodesQb = officeCodesQb.andWhere("user_master.office_id = :officeId", { officeId: options.officeId });
+        }
+        
+        const officeCodes = await officeCodesQb
             .orderBy("user_master.office_code", "ASC")
             .getRawMany();
 
-        const levels = await userMasterRepo
+        let levelsQb = userMasterRepo
             .createQueryBuilder("user_master")
             .innerJoin("user_master.levelDetails", "user_level")
             .select("DISTINCT user_level.level_name", "level_name")
-            .where("user_level.level_name IS NOT NULL")
+            .where("user_level.level_name IS NOT NULL");
+            
+        if (options?.userLevelId === 1 && options?.officeId) {
+            levelsQb = levelsQb.andWhere("user_master.office_id = :officeId", { officeId: options.officeId });
+        }
+        
+        const levels = await levelsQb
             .orderBy("user_level.level_name", "ASC")
             .getRawMany();
 
@@ -207,11 +225,15 @@ export class UsersService {
         };
     }
 
-    static async getDepartmentUsers(options: PaginationOptions) {
+    static async getDepartmentUsers(options: PaginationOptions & { userLevelId?: number; officeId?: number }) {
         const userMasterRepo = AppDataSource.getRepository(UserMaster);
         const qb = userMasterRepo.createQueryBuilder("user_master")
             .leftJoinAndSelect("user_master.levelDetails", "user_level");
         
+        if (options.userLevelId === 1 && options.officeId) {
+            qb.andWhere("user_master.office_id = :officeId", { officeId: options.officeId });
+        }
+
         if (options.search) {
             qb.andWhere("(LOWER(user_master.username) LIKE LOWER(:search) OR LOWER(user_master.name) LIKE LOWER(:search) OR LOWER(user_master.designation) LIKE LOWER(:search) OR LOWER(user_master.office_code) LIKE LOWER(:search) OR LOWER(user_level.level_name) LIKE LOWER(:search))", { search: `%${options.search}%` });
         }
@@ -321,5 +343,77 @@ export class UsersService {
             }
             throw error;
         }
+    }
+
+    static async toggleUserStatus(targetUserId: number, requestingUserId: number, requestingUserLevel: number, requestingOfficeId: number) {
+        if (targetUserId === requestingUserId) {
+            throw new Error("Cannot change your own status.");
+        }
+
+        const userMasterRepo = AppDataSource.getRepository(UserMaster);
+        const targetUser = await userMasterRepo.findOne({ where: { user_id: targetUserId } });
+
+        if (!targetUser) {
+            throw new Error("User not found.");
+        }
+
+        // Office Admin (level 2) can only modify users in their own office
+        if (requestingUserLevel === 2) {
+            if (targetUser.office_id !== requestingOfficeId) {
+                throw new Error("Unauthorized to modify this user.");
+            }
+        }
+
+        targetUser.active = !targetUser.active;
+        await userMasterRepo.save(targetUser);
+
+        return targetUser;
+    }
+    static async updateUserLevel(id: number, data: any) {
+        const userLevelRepo = AppDataSource.getRepository(UserLevel);
+        const level = await userLevelRepo.findOne({ where: { level_id: id } });
+        
+        if (!level) {
+            throw new Error("User level not found.");
+        }
+
+        level.level_name = data.level_name;
+
+        try {
+            await userLevelRepo.save(level);
+            return level;
+        } catch (error: any) {
+            if (error.code === 'ER_DUP_ENTRY' || error.errno === 1062) {
+                throw new Error("Level name already used.");
+            }
+            throw error;
+        }
+    }
+
+    static async updateDepartmentUser(id: number, userData: any) {
+        const userMasterRepo = AppDataSource.getRepository(UserMaster);
+        const user = await userMasterRepo.findOne({ where: { user_id: id } });
+        
+        if (!user) {
+            throw new Error("User not found.");
+        }
+
+        user.username = userData.user_name;
+        user.name = userData.name;
+        user.designation = userData.designation;
+        user.office_id = parseInt(userData.office, 10);
+        user.office_code = userData.office_code.toString();
+        user.mobile = userData.mobile_no;
+        user.email = userData.email;
+        user.user_level = parseInt(userData.user_level, 10);
+
+        if (userData.access_key && userData.access_key.trim() !== '') {
+            const bcrypt = await import("bcrypt");
+            const salt = await bcrypt.genSalt(10);
+            user.password = await bcrypt.hash(userData.access_key, salt);
+        }
+
+        await userMasterRepo.save(user);
+        return user;
     }
 }

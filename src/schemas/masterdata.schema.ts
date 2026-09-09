@@ -41,3 +41,22 @@ export const addRejectionGroundSchema = z.object({
         .regex(/^[a-zA-Z0-9\s.,-]+$/, "Rejection Ground contains invalid characters"),
     office_id: z.union([z.string(), z.number()]).optional()
 });
+
+export const updateAppInputFieldSchema = z.object({
+    fieldlabel: z.string()
+        .trim()
+        .min(1, "Field Label is required")
+        .max(100, "Field Label cannot exceed 100 characters"),
+    fieldlength: z.union([z.string(), z.number()])
+        .transform((val) => Number(val))
+        .refine((val) => !isNaN(val) && val > 0, "Field Length must be a positive number"),
+    input_type: z.string()
+        .min(1, "Input Type is required")
+        .max(30, "Input Type cannot exceed 30 characters"),
+    is_date: z.union([z.boolean(), z.number(), z.string()])
+        .transform((val) => {
+            if (typeof val === 'boolean') return val;
+            if (typeof val === 'number') return val === 1;
+            return val === 'true' || val === '1';
+        })
+});

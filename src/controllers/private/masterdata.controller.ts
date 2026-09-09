@@ -44,6 +44,22 @@ export const MasterDataController = {
         }
     },
 
+    updateField: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const id = parseInt(req.params.id as string);
+            if (isNaN(id)) return res.status(400).json({ message: "Invalid ID" });
+            const data = req.body;
+            const updatedField = await MasterDataService.updateField(id, data);
+            return res.status(200).json({ message: "Field updated successfully", field: updatedField });
+        } catch (error: any) {
+            console.error("Error in updateField:", error);
+            if (error.message === "Field not found") {
+                return res.status(404).json({ message: error.message });
+            }
+            return res.status(500).json({ message: "Server error updating field" });
+        }
+    },
+
     getQualifications: async (req: Request, res: Response): Promise<any> => {
         try {
             const { page, limit, search, sortBy, sortOrder } = req.query;
@@ -183,6 +199,66 @@ export const MasterDataController = {
         } catch (error) {
             console.error("Error in createQualification:", error);
             return res.status(500).json({ message: "Server error creating qualification" });
+        }
+    },
+
+    updateQualification: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const id = parseInt(req.params.id as string);
+            const data = req.body;
+            const updatedQual = await MasterDataService.updateQualification(id, data);
+            return res.status(200).json({ message: "Qualification updated successfully", qualification: updatedQual });
+        } catch (error: any) {
+            console.error("Error in updateQualification:", error);
+            if (error.message === "Qualification not found") {
+                return res.status(404).json({ message: error.message });
+            }
+            return res.status(500).json({ message: "Server error updating qualification" });
+        }
+    },
+
+    updateDocument: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const id = parseInt(req.params.id as string);
+            const data = req.body;
+            const updatedDoc = await MasterDataService.updateDocument(id, data);
+            return res.status(200).json({ message: "Document updated successfully", document: updatedDoc });
+        } catch (error: any) {
+            console.error("Error in updateDocument:", error);
+            if (error.message === "Document not found") {
+                return res.status(404).json({ message: error.message });
+            }
+            return res.status(500).json({ message: "Server error updating document" });
+        }
+    },
+
+    updateReservationCategory: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const id = parseInt(req.params.id as string);
+            const data = req.body;
+            const updatedCat = await MasterDataService.updateReservationCategory(id, data);
+            return res.status(200).json({ message: "Reservation category updated successfully", category: updatedCat });
+        } catch (error: any) {
+            console.error("Error in updateReservationCategory:", error);
+            if (error.message === "Reservation category not found") {
+                return res.status(404).json({ message: error.message });
+            }
+            return res.status(500).json({ message: "Server error updating reservation category" });
+        }
+    },
+
+    updateRejectionGround: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const id = parseInt(req.params.id as string);
+            const data = req.body;
+            const updatedGround = await MasterDataService.updateRejectionGround(id, data);
+            return res.status(200).json({ message: "Rejection ground updated successfully", ground: updatedGround });
+        } catch (error: any) {
+            console.error("Error in updateRejectionGround:", error);
+            if (error.message === "Rejection ground not found") {
+                return res.status(404).json({ message: error.message });
+            }
+            return res.status(500).json({ message: "Server error updating rejection ground" });
         }
     }
 };

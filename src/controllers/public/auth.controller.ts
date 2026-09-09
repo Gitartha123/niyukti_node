@@ -68,7 +68,7 @@ export const AuthController = {
             }
 
             if (user.active !== true) {
-                return res.status(401).json({ message: "User account is disabled" });
+                return res.status(401).json({ message: "Not activated, Please contact with the authoritative administrator" });
             }
 
             // 3. Verify using Bcrypt

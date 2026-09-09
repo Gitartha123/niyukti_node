@@ -3,7 +3,7 @@ import { MasterDataController } from "../../controllers/private/masterdata.contr
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorizeFrontendRoute } from "../../middlewares/authorize.middleware";
 import { validate } from "../../middlewares/validate.middleware";
-import { addQualificationSchema, addDocumentSchema, addReservationCategorySchema, addRejectionGroundSchema } from "../../schemas/masterdata.schema";
+import { addQualificationSchema, addDocumentSchema, addReservationCategorySchema, addRejectionGroundSchema, updateAppInputFieldSchema } from "../../schemas/masterdata.schema";
 
 const router = Router();
 
@@ -12,6 +12,9 @@ router.use(authMiddleware);
 
 // Private route to get all fields
 router.get("/all-fields", authorizeFrontendRoute("/master-data/edit-input"), MasterDataController.getAllFields);
+
+// Private route to update a field
+router.put("/all-fields/:id", authorizeFrontendRoute("/master-data/edit-input"), validate(updateAppInputFieldSchema), MasterDataController.updateField);
 
 // Private route to get all fields filters
 router.get("/all-fields/filters", MasterDataController.getAllFieldsFilters);
@@ -22,11 +25,17 @@ router.get("/qualifications", authorizeFrontendRoute("/master-data/qualification
 // Private route to create a new qualification
 router.post("/qualifications", authorizeFrontendRoute("/master-data/qualifications/add"), validate(addQualificationSchema), MasterDataController.createQualification);
 
+// Private route to update a qualification
+router.put("/qualifications/:id", authorizeFrontendRoute("/master-data/qualifications", "/master-data/qualifications/add"), validate(addQualificationSchema), MasterDataController.updateQualification);
+
 // Private route to get documents
 router.get("/documents", authorizeFrontendRoute("/master-data/documents", "/master-data/documents/add"), MasterDataController.getDocuments);
 
 // Private route to create a new document
 router.post("/documents", authorizeFrontendRoute("/master-data/documents/add"), validate(addDocumentSchema), MasterDataController.createDocument);
+
+// Private route to update a document
+router.put("/documents/:id", authorizeFrontendRoute("/master-data/documents", "/master-data/documents/add"), validate(addDocumentSchema), MasterDataController.updateDocument);
 
 // Private route to get reservation categories
 router.get("/reservation", authorizeFrontendRoute("/master-data/reservation", "/master-data/reservation/add"), MasterDataController.getReservationCategories);
@@ -34,10 +43,16 @@ router.get("/reservation", authorizeFrontendRoute("/master-data/reservation", "/
 // Private route to create a new reservation category
 router.post("/reservation", authorizeFrontendRoute("/master-data/reservation/add"), validate(addReservationCategorySchema), MasterDataController.createReservationCategory);
 
+// Private route to update a reservation category
+router.put("/reservation/:id", authorizeFrontendRoute("/master-data/reservation", "/master-data/reservation/add"), validate(addReservationCategorySchema), MasterDataController.updateReservationCategory);
+
 // Private route to get rejection grounds
 router.get("/rejection", authorizeFrontendRoute("/master-data/rejection", "/master-data/rejection/add"), MasterDataController.getRejectionGrounds);
 
 // Private route to create a new rejection ground
 router.post("/rejection", authorizeFrontendRoute("/master-data/rejection/add"), validate(addRejectionGroundSchema), MasterDataController.createRejectionGround);
+
+// Private route to update a rejection ground
+router.put("/rejection/:id", authorizeFrontendRoute("/master-data/rejection", "/master-data/rejection/add"), validate(addRejectionGroundSchema), MasterDataController.updateRejectionGround);
 
 export default router;

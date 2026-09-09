@@ -66,6 +66,20 @@ export const MasterDataService = {
         return await paginate(queryBuilder, options);
     },
 
+    updateField: async (id: number, data: any) => {
+        const repo = AppDataSource.getRepository(AllFields);
+        const field = await repo.findOne({ where: { slno: id } });
+        if (!field) throw new Error("Field not found");
+        
+        // Exclude the primary key from being updated
+        if ('slno' in data) {
+            delete data.slno;
+        }
+        
+        Object.assign(field, data);
+        return await repo.save(field);
+    },
+
     getQualifications: async (options: PaginationOptions) => {
         const qualificationRepo = AppDataSource.getRepository(QualificationName);
 
@@ -311,5 +325,42 @@ export const MasterDataService = {
         } finally {
             await queryRunner.release();
         }
+    },
+
+    updateQualification: async (id: number, data: { q_name: string, q_displayname: string }) => {
+        const repo = AppDataSource.getRepository(QualificationName);
+        const qual = await repo.findOne({ where: { q_id: id } });
+        if (!qual) throw new Error("Qualification not found");
+        qual.q_name = data.q_name;
+        qual.q_displayname = data.q_displayname;
+        return await repo.save(qual);
+    },
+
+    updateDocument: async (id: number, data: { docname: string, doc_display: string }) => {
+        const repo = AppDataSource.getRepository(DocName);
+        const doc = await repo.findOne({ where: { slno: id } });
+        if (!doc) throw new Error("Document not found");
+        doc.docname = data.docname;
+        doc.doc_display = data.doc_display;
+        return await repo.save(doc);
+    },
+
+    updateReservationCategory: async (id: number, data: { category: string, office_id?: number | string }) => {
+        const repo = AppDataSource.getRepository(RCategory);
+        const officeId = Number(data.office_id) || 0;
+        const cat = await repo.findOne({ where: { id: id, office_id: officeId } });
+        if (!cat) throw new Error("Reservation category not found");
+        cat.category = data.category;
+        return await repo.save(cat);
+    },
+
+    updateRejectionGround: async (id: number, data: { ground: string, post_code: string | number, office_id?: number | string }) => {
+        const repo = AppDataSource.getRepository(RejectionGround);
+        const officeId = Number(data.office_id) || 0;
+        const ground = await repo.findOne({ where: { g_id: id, office_id: officeId } });
+        if (!ground) throw new Error("Rejection ground not found");
+        ground.ground = data.ground;
+        ground.post_code = Number(data.post_code);
+        return await repo.save(ground);
     }
 };

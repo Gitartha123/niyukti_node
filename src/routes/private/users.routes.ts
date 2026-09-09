@@ -34,4 +34,13 @@ router.post("/department", authorizeFrontendRoute("/users/department/add"), vali
 // Route: GET /users/department/filters
 router.get("/department/filters", UsersController.getDepartmentUsersFilters);
 
+// Route: PATCH /users/department/:userId/toggle-status
+router.patch("/department/:userId/toggle-status", authorizeFrontendRoute("/users/department"), UsersController.toggleUserStatus);
+
+// Route: PUT /users/levels/:id
+router.put("/levels/:id", authorizeFrontendRoute("/users/levels", "/users/levels/add"), validate(usersSchema.updateUserLevel), UsersController.updateUserLevel);
+
+// Route: PUT /users/department/:id
+router.put("/department/:id", authorizeFrontendRoute("/users/department", "/users/department/add"), validate(usersSchema.updateDepartmentUser), UsersController.updateDepartmentUser);
+
 export default router;
