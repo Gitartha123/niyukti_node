@@ -209,6 +209,21 @@ export class UsersController {
         }
     }
 
+    static async getDepartmentUserById(req: Request, res: Response): Promise<any> {
+        try {
+            const id = parseInt(req.params.id as string, 10);
+            if (isNaN(id)) return res.status(400).json({ message: "Invalid ID" });
+            const user = await UsersService.getDepartmentUserById(id);
+            return res.status(200).json(user);
+        } catch (error: any) {
+            console.error("Error in getDepartmentUserById:", error);
+            if (error.message === "User not found.") {
+                return res.status(404).json({ message: error.message });
+            }
+            return res.status(500).json({ message: error.message || "Server error fetching user" });
+        }
+    }
+
     static async updateDepartmentUser(req: Request, res: Response): Promise<any> {
         try {
             const id = parseInt(req.params.id as string);
@@ -221,7 +236,7 @@ export class UsersController {
             if (error.message === "User not found.") {
                 return res.status(404).json({ message: error.message });
             }
-            return res.status(500).json({ message: "Server error updating user" });
+            return res.status(500).json({ message: error.message || "Server error updating user" });
         }
     }
 }

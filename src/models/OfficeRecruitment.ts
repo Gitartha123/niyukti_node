@@ -1,4 +1,4 @@
-import { Entity, PrimaryColumn, Column, PrimaryGeneratedColumn } from "typeorm";
+import { Entity, PrimaryColumn, Column } from "typeorm";
 
 @Entity("office_recruitments")
 export class OfficeRecruitment {
@@ -34,6 +34,9 @@ export class OfficeRecruitment {
 
     @Column({ type: "datetime", nullable: true })
     end_date!: Date | null;
+
+    @Column({ type: "int", default: 1, nullable: false })
+    current_step!: number;
 
     @Column({ type: "boolean", default: false, nullable: false })
     published!: boolean;

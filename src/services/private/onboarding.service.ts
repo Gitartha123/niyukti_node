@@ -84,7 +84,8 @@ export const OnboardingService = {
                 conname: "recruiter.conname",
                 condesg: "recruiter.condesg",
                 conmobile: "recruiter.conmobile",
-                conemail: "recruiter.conemail"
+                conemail: "recruiter.conemail",
+                id: "recruiter.rslno"
             };
             
             const dbColumn = validColumns[options.sortBy];
@@ -92,10 +93,10 @@ export const OnboardingService = {
                 const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
                 queryBuilder.orderBy(dbColumn, order);
             } else {
-                queryBuilder.orderBy("recruiter.rslno", "ASC");
+                queryBuilder.orderBy("recruiter.rslno", "DESC");
             }
         } else {
-            queryBuilder.orderBy("recruiter.rslno", "ASC");
+            queryBuilder.orderBy("recruiter.rslno", "DESC");
         }
 
         // Use the reusable pagination utility instead of getMany()
@@ -146,6 +147,7 @@ export const OnboardingService = {
 
         if (options.sortBy) {
             const validColumns: Record<string, string> = {
+                id: "office.office_id",
                 office_id: "office.office_id",
                 office_name: "office.office_name",
                 office_code: "office.office_code",
@@ -252,5 +254,55 @@ export const OnboardingService = {
         } finally {
             await queryRunner.release();
         }
+    },
+
+    resetOfficePassword: async (officeId: number) => {
+        const officeRepo = AppDataSource.getRepository(OfficeMaster);
+        const userRepo = AppDataSource.getRepository(UserMaster);
+        const bcrypt = await import("bcrypt");
+        const { sendEmail } = await import("../../utils/email.util");
+
+        const office = await officeRepo.findOne({ where: { office_id: officeId } });
+        if (!office) {
+            throw new Error("Office not found");
+        }
+
+        if (!office.office_admin) {
+            throw new Error("Office has no admin user associated");
+        }
+
+        const user = await userRepo.findOne({ where: { username: office.office_admin } });
+        if (!user) {
+            throw new Error("Admin user not found in the system");
+        }
+
+        // Generate a random 10 character password
+        const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*';
+        let newPassword = '';
+        for (let i = 0; i < 10; i++) {
+            newPassword += characters.charAt(Math.floor(Math.random() * characters.length));
+        }
+
+        // Hash the new password
+        const passwordHash = await bcrypt.hash(newPassword, 10);
+
+        // Update the user's password
+        user.password = passwordHash;
+        user.first_login_flag = true; // Force them to change password on login, if implemented
+        await userRepo.save(user);
+
+        // Send email
+        const emailTo = office.office_email || user.email;
+        if (emailTo) {
+            const subject = "Niyukti - Password Reset";
+            const text = `Dear Admin,\n\nYour password for the Niyukti portal has been reset.\n\nUsername: ${user.username}\nNew Password: ${newPassword}\n\nPlease login and change your password immediately.\n\nRegards,\nNiyukti Admin`;
+            
+            await sendEmail(emailTo, subject, text);
+        } else {
+            console.warn(`Password reset for ${user.username} but no email address found to send to.`);
+        }
+
+        return { success: true, message: "Password reset successfully and emailed to the admin." };
     }
 };
+

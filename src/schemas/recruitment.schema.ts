@@ -1,0 +1,69 @@
+import { z } from "zod";
+
+const alphaNumericPunctuationRegex = /^[a-zA-Z0-9\s.,/()_-]+$/;
+const alphaNumericStrictRegex = /^[a-zA-Z0-9_-]+$/;
+
+export const postDetailSchema = z.object({
+  post_code: z.union([z.string(), z.number()]).optional(),
+  post_name: z.string()
+    .trim()
+    .min(1, "Post name is required")
+    .max(200, "Post name cannot exceed 200 characters"),
+  total_vacancy: z.union([z.string(), z.number()])
+    .transform((val) => String(val))
+    .refine((val) => val.trim().length > 0, "Total vacancy is required")
+    .refine((val) => /^\d+$/.test(val), "Total vacancy must be a valid number"),
+  pay_band: z.string()
+    .trim()
+    .min(1, "Pay band is required")
+    .max(50, "Pay band cannot exceed 50 characters"),
+});
+
+export const saveStep1Schema = z.object({
+  rec_id: z.union([z.string(), z.number()]).optional(),
+  rec_number: z.string()
+    .trim()
+    .min(1, "Recruitment file/order no. is required")
+    .max(100, "Recruitment file/order no. cannot exceed 100 characters")
+    .regex(alphaNumericPunctuationRegex, "Recruitment file/order no. contains invalid characters"),
+  rec_date: z.string()
+    .trim()
+    .min(1, "Order date is required"),
+  rec_details: z.string()
+    .trim()
+    .min(1, "Recruitment details are required")
+    .max(500, "Recruitment details cannot exceed 500 characters"),
+  public_url_userdefined: z.string()
+    .trim()
+    .max(100, "URL suffix cannot exceed 100 characters")
+    .regex(alphaNumericStrictRegex, "URL suffix can only contain alphanumeric characters, hyphens, or underscores")
+    .optional()
+    .or(z.literal("")),
+  start_date: z.string().optional().or(z.literal("")),
+  end_date: z.string().optional().or(z.literal("")),
+  postDetails: z.array(postDetailSchema)
+    .min(1, "At least one post detail is required"),
+});
+
+export const checkUniquenessSchema = z.object({
+  rec_number: z.string().trim().optional(),
+  public_url_userdefined: z.string().trim().optional(),
+  current_rec_id: z.union([z.string(), z.number()]).optional(),
+});
+
+export const getSectionsQuerySchema = z.object({
+  rec_id: z.string().min(1, "rec_id is required"),
+  post_code: z.string().optional(),
+});
+
+export const reorderSectionsSchema = z.object({
+  rec_id: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "rec_id is required"),
+  sections: z.array(
+    z.object({
+      sec_id: z.number(),
+      sec_poition: z.number(),
+      sec_active: z.union([z.boolean(), z.number()]).optional(),
+    })
+  ).min(1, "At least one section must be provided"),
+});
+

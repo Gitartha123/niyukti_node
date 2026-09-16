@@ -156,6 +156,7 @@ export class UsersService {
 
         if (options.sortBy) {
             const validColumns: Record<string, string> = {
+                id: "user_level.level_id",
                 levelId: "user_level.level_id",
                 levelName: "user_level.level_name"
             };
@@ -165,10 +166,10 @@ export class UsersService {
                 const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
                 qb.orderBy(dbColumn, order);
             } else {
-                qb.orderBy("user_level.level_id", "ASC");
+                qb.orderBy("user_level.level_id", "DESC");
             }
         } else {
-            qb.orderBy("user_level.level_id", "ASC");
+            qb.orderBy("user_level.level_id", "DESC");
         }
 
         return await paginate(qb, options);
@@ -266,6 +267,7 @@ export class UsersService {
 
         if (options.sortBy) {
             const validColumns: Record<string, string> = {
+                id: "user_master.user_id",
                 userId: "user_master.user_id",
                 userName: "user_master.username",
                 name: "user_master.name",
@@ -280,10 +282,10 @@ export class UsersService {
                 const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
                 qb.orderBy(dbColumn, order);
             } else {
-                qb.orderBy("user_master.user_id", "ASC");
+                qb.orderBy("user_master.user_id", "DESC");
             }
         } else {
-            qb.orderBy("user_master.user_id", "ASC");
+            qb.orderBy("user_master.user_id", "DESC");
         }
 
         return await paginate(qb, options);
@@ -390,6 +392,21 @@ export class UsersService {
         }
     }
 
+    static async getDepartmentUserById(id: number) {
+        const userMasterRepo = AppDataSource.getRepository(UserMaster);
+        const user = await userMasterRepo.findOne({
+            where: { user_id: id },
+            relations: { levelDetails: true }
+        });
+        
+        if (!user) {
+            throw new Error("User not found.");
+        }
+
+        const { password, ...userWithoutPassword } = user;
+        return userWithoutPassword;
+    }
+
     static async updateDepartmentUser(id: number, userData: any) {
         const userMasterRepo = AppDataSource.getRepository(UserMaster);
         const user = await userMasterRepo.findOne({ where: { user_id: id } });
@@ -397,6 +414,8 @@ export class UsersService {
         if (!user) {
             throw new Error("User not found.");
         }
+
+        const oldUsername = user.username;
 
         user.username = userData.user_name;
         user.name = userData.name;
@@ -414,6 +433,17 @@ export class UsersService {
         }
 
         await userMasterRepo.save(user);
+
+        // Sync email and username with OfficeMaster if this user is an office admin
+        const officeMasterRepo = AppDataSource.getRepository(OfficeMaster);
+        const office = await officeMasterRepo.findOne({ where: { office_admin: oldUsername } });
+        if (office) {
+            office.office_email = userData.email;
+            if (oldUsername !== userData.user_name) {
+                office.office_admin = userData.user_name;
+            }
+            await officeMasterRepo.save(office);
+        }
         return user;
     }
 }

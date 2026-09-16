@@ -25,4 +25,7 @@ router.get("/office-list/filters", OnboardingController.getOfficeListFilters);
 // Private route to create a new office
 router.post("/office", authorizeFrontendRoute("/onboarding/add"), validate(addOfficeSchema), OnboardingController.createOffice);
 
+// Private route to reset office password
+router.post("/office/reset-password", authorizeFrontendRoute("/onboarding/view"), OnboardingController.resetOfficePassword);
+
 export default router;

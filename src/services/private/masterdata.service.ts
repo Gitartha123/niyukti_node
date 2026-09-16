@@ -24,7 +24,7 @@ export const MasterDataService = {
         const allFieldsRepo = AppDataSource.getRepository(AllFields);
 
         const queryBuilder = allFieldsRepo.createQueryBuilder("fields")
-            .select(["fields.slno", "fields.fieldname", "fields.fieldtype", "fields.fieldlabel", "fields.fieldlength"]);
+            .select(["fields.slno", "fields.fieldname", "fields.fieldtype", "fields.fieldlabel", "fields.fieldlength", "fields.input_type", "fields.is_date"]);
             
         if (options.search) {
             queryBuilder.andWhere("(LOWER(fields.fieldname) LIKE LOWER(:search) OR LOWER(fields.fieldtype) LIKE LOWER(:search) OR LOWER(fields.fieldlabel) LIKE LOWER(:search) OR LOWER(CAST(fields.fieldlength AS CHAR)) LIKE LOWER(:search))", { search: `%${options.search}%` });
@@ -57,13 +57,18 @@ export const MasterDataService = {
                 const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
                 queryBuilder.orderBy(dbColumn, order);
             } else {
-                queryBuilder.orderBy("fields.slno", "ASC");
+                queryBuilder.orderBy("fields.slno", "DESC");
             }
         } else {
-            queryBuilder.orderBy("fields.slno", "ASC");
+            queryBuilder.orderBy("fields.slno", "DESC");
         }
 
         return await paginate(queryBuilder, options);
+    },
+
+    getFieldById: async (id: number) => {
+        const repo = AppDataSource.getRepository(AllFields);
+        return await repo.findOne({ where: { slno: id } });
     },
 
     updateField: async (id: number, data: any) => {
@@ -179,6 +184,7 @@ export const MasterDataService = {
 
         if (options.sortBy) {
             const validColumns: Record<string, string> = {
+                id: "rcat.id",
                 slno: "rcat.id",
                 category: "rcat.category"
             };
@@ -188,10 +194,10 @@ export const MasterDataService = {
                 const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
                 queryBuilder.orderBy(dbColumn, order);
             } else {
-                queryBuilder.orderBy("rcat.id", "ASC");
+                queryBuilder.orderBy("rcat.id", "DESC");
             }
         } else {
-            queryBuilder.orderBy("rcat.id", "ASC");
+            queryBuilder.orderBy("rcat.id", "DESC");
         }
 
         return await paginate(queryBuilder, options);
@@ -246,6 +252,7 @@ export const MasterDataService = {
 
         if (options.sortBy) {
             const validColumns: Record<string, string> = {
+                id: "rg.g_id",
                 slno: "rg.g_id",
                 postCode: "rg.post_code",
                 groundId: "rg.g_id",
@@ -257,10 +264,10 @@ export const MasterDataService = {
                 const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
                 queryBuilder.orderBy(dbColumn, order);
             } else {
-                queryBuilder.orderBy("rg.g_id", "ASC");
+                queryBuilder.orderBy("rg.g_id", "DESC");
             }
         } else {
-            queryBuilder.orderBy("rg.g_id", "ASC");
+            queryBuilder.orderBy("rg.g_id", "DESC");
         }
 
         return await paginate(queryBuilder, options);
@@ -347,8 +354,13 @@ export const MasterDataService = {
 
     updateReservationCategory: async (id: number, data: { category: string, office_id?: number | string }) => {
         const repo = AppDataSource.getRepository(RCategory);
-        const officeId = Number(data.office_id) || 0;
-        const cat = await repo.findOne({ where: { id: id, office_id: officeId } });
+        let cat: RCategory | null = null;
+        if (data.office_id !== undefined && Number(data.office_id) > 0) {
+            cat = await repo.findOne({ where: { id: id, office_id: Number(data.office_id) } });
+        }
+        if (!cat) {
+            cat = await repo.findOne({ where: { id: id } });
+        }
         if (!cat) throw new Error("Reservation category not found");
         cat.category = data.category;
         return await repo.save(cat);
@@ -356,8 +368,13 @@ export const MasterDataService = {
 
     updateRejectionGround: async (id: number, data: { ground: string, post_code: string | number, office_id?: number | string }) => {
         const repo = AppDataSource.getRepository(RejectionGround);
-        const officeId = Number(data.office_id) || 0;
-        const ground = await repo.findOne({ where: { g_id: id, office_id: officeId } });
+        let ground: RejectionGround | null = null;
+        if (data.office_id !== undefined && Number(data.office_id) > 0) {
+            ground = await repo.findOne({ where: { g_id: id, office_id: Number(data.office_id) } });
+        }
+        if (!ground) {
+            ground = await repo.findOne({ where: { g_id: id } });
+        }
         if (!ground) throw new Error("Rejection ground not found");
         ground.ground = data.ground;
         ground.post_code = Number(data.post_code);

@@ -44,6 +44,19 @@ export const MasterDataController = {
         }
     },
 
+    getFieldById: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const id = parseInt(req.params.id as string);
+            if (isNaN(id)) return res.status(400).json({ message: "Invalid ID" });
+            const field = await MasterDataService.getFieldById(id);
+            if (!field) return res.status(404).json({ message: "Field not found" });
+            return res.status(200).json(field);
+        } catch (error: any) {
+            console.error("Error in getFieldById:", error);
+            return res.status(500).json({ message: "Server error fetching field" });
+        }
+    },
+
     updateField: async (req: Request, res: Response): Promise<any> => {
         try {
             const id = parseInt(req.params.id as string);

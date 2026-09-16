@@ -18,7 +18,7 @@ router.get("/posts", CommonController.getPosts);
 router.get("/offices", CommonController.getOffices);
 
 // Private route to get user levels based on user access
-router.get("/user-levels", authorizeFrontendRoute("/users/department/add", "/users/levels", "/users/levels/add", "/auth-matrix/route-permissions"), CommonController.getUserLevels);
+router.get("/user-levels", authorizeFrontendRoute("/users/department", "/users/department/add", "/users/department/edit/:id", "/users/levels", "/users/levels/add", "/auth-matrix/route-permissions"), CommonController.getUserLevels);
 
 // Private route to generate a new office code based on state
 router.get("/generate-office-code", authorizeFrontendRoute("/onboarding/add"), CommonController.generateOfficeCode);

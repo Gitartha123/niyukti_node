@@ -49,10 +49,10 @@ export class UrlsService {
                 const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
                 qb.orderBy(`auth_menu.${options.sortBy}`, order);
             } else {
-                qb.orderBy("auth_menu.display_order", "ASC").addOrderBy("auth_menu.id", "ASC");
+                qb.orderBy("auth_menu.id", "DESC");
             }
         } else {
-            qb.orderBy("auth_menu.display_order", "ASC").addOrderBy("auth_menu.id", "ASC");
+            qb.orderBy("auth_menu.id", "DESC");
         }
 
         return await paginate(qb, options);
@@ -169,10 +169,10 @@ export class UrlsService {
                 const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
                 qb.orderBy(`route.route_path`, order);
             } else {
-                qb.orderBy("auth_menu_item.menu_id", "ASC").addOrderBy("auth_menu_item.display_order", "ASC").addOrderBy("auth_menu_item.id", "ASC");
+                qb.orderBy("auth_menu_item.id", "DESC");
             }
         } else {
-            qb.orderBy("auth_menu_item.menu_id", "ASC").addOrderBy("auth_menu_item.display_order", "ASC").addOrderBy("auth_menu_item.id", "ASC");
+            qb.orderBy("auth_menu_item.id", "DESC");
         }
 
         return await paginate(qb, options as PaginationOptions);
@@ -394,10 +394,10 @@ export class UrlsService {
                 const order = options.sortOrder?.toLowerCase() === 'desc' ? 'DESC' : 'ASC';
                 qb.orderBy(`auth_route.${options.sortBy}`, order);
             } else {
-                qb.orderBy("auth_route.route_path", "ASC");
+                qb.orderBy("auth_route.id", "DESC");
             }
         } else {
-            qb.orderBy("auth_route.route_path", "ASC");
+            qb.orderBy("auth_route.id", "DESC");
         }
 
         return await paginate(qb, options);

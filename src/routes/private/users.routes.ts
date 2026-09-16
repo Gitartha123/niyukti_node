@@ -17,7 +17,7 @@ router.get("/audit-trail", authorizeFrontendRoute("/users/audit-trail"), UsersCo
 router.get("/audit-trail/filters", UsersController.getAuditLogFilters);
 
 // Route: GET /users/levels
-router.get("/levels", authorizeFrontendRoute("/users/levels", "/users/levels/add", "/users/department/add"), UsersController.getLevels);
+router.get("/levels", authorizeFrontendRoute("/users/levels", "/users/levels/add", "/users/department/add", "/users/department/edit/:id"), UsersController.getLevels);
 
 // Route: GET /users/levels/filters
 router.get("/levels/filters", UsersController.getLevelsFilters);
@@ -26,7 +26,10 @@ router.get("/levels/filters", UsersController.getLevelsFilters);
 router.post("/levels", authorizeFrontendRoute("/users/levels/add"), validate(usersSchema.createUserLevel), UsersController.createUserLevel);
 
 // Route: GET /users/department
-router.get("/department", authorizeFrontendRoute("/users/department", "/users/department/add"), UsersController.getDepartmentUsers);
+router.get("/department", authorizeFrontendRoute("/users/department", "/users/department/add", "/users/department/edit/:id"), UsersController.getDepartmentUsers);
+
+// Route: GET /users/department/:id
+router.get("/department/:id", authorizeFrontendRoute("/users/department", "/users/department/add", "/users/department/edit/:id"), UsersController.getDepartmentUserById);
 
 // Route: POST /users/department
 router.post("/department", authorizeFrontendRoute("/users/department/add"), validate(usersSchema.createDepartmentUser), UsersController.createDepartmentUser);
@@ -41,6 +44,6 @@ router.patch("/department/:userId/toggle-status", authorizeFrontendRoute("/users
 router.put("/levels/:id", authorizeFrontendRoute("/users/levels", "/users/levels/add"), validate(usersSchema.updateUserLevel), UsersController.updateUserLevel);
 
 // Route: PUT /users/department/:id
-router.put("/department/:id", authorizeFrontendRoute("/users/department", "/users/department/add"), validate(usersSchema.updateDepartmentUser), UsersController.updateDepartmentUser);
+router.put("/department/:id", authorizeFrontendRoute("/users/department", "/users/department/add", "/users/department/edit/:id"), validate(usersSchema.updateDepartmentUser), UsersController.updateDepartmentUser);
 
 export default router;

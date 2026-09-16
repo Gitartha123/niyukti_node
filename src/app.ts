@@ -9,6 +9,7 @@ import masterdataRoutes from "./routes/private/masterdata.routes";
 import usersRoutes from "./routes/private/users.routes";
 import urlsRoutes from "./routes/private/urls.routes";
 import commonRoutes from "./routes/private/common.routes";
+import recruitmentRoutes from "./routes/private/recruitment.routes";
 import cookieParser from "cookie-parser";
 import { errorHandler } from "./middlewares/error.middleware";
 import { csrfMiddleware } from "./middlewares/csrf.middleware";
@@ -87,6 +88,7 @@ app.use("/api/master-data", masterdataRoutes);
 app.use("/api/users", usersRoutes);
 app.use("/api/auth-matrix/urls", urlsRoutes);
 app.use("/api/common", commonRoutes);
+app.use("/api/recruitment", recruitmentRoutes);
 
 // Global Error Handler Middleware (must be the last middleware)
 app.use(errorHandler);
