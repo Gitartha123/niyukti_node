@@ -93,7 +93,8 @@ async function runMigrations() {
         `ALTER TABLE office_recruitments ADD UNIQUE KEY uq_rec_user_url (public_url_userdefined)`,
         `ALTER TABLE office_recruitments ADD COLUMN current_step INT NOT NULL DEFAULT 1`,
         `UPDATE office_recruitments SET current_step = 9 WHERE published = 1`,
-        `UPDATE office_recruitments SET current_step = 2 WHERE published = 0 AND current_step < 2`
+        `UPDATE office_recruitments SET current_step = 2 WHERE published = 0 AND current_step < 2`,
+        `ALTER TABLE office_recruitments ADD COLUMN step2_configured_posts TEXT NULL DEFAULT NULL`
     ];
 
     for (const query of schemaQueries) {

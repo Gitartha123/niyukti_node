@@ -555,6 +555,66 @@ export const RecruitmentService = {
     },
 
     /**
+     * Ensure step2_configured_posts column exists in office_recruitments.
+     */
+    ensureStep2ConfiguredPostsColumn: async () => {
+        try {
+            const cols = await AppDataSource.query("SHOW COLUMNS FROM office_recruitments LIKE 'step2_configured_posts'");
+            if (!cols || cols.length === 0) {
+                await AppDataSource.query("ALTER TABLE office_recruitments ADD COLUMN step2_configured_posts TEXT NULL DEFAULT NULL");
+            }
+        } catch (e: any) {
+            console.warn('Could not check/add step2_configured_posts column:', e.message);
+        }
+    },
+
+    /**
+     * Get which post_codes the user has explicitly saved in Step 2.
+     * Reads from the step2_configured_posts JSON column in office_recruitments.
+     */
+    getConfiguredPosts: async (officeId: number, recId: number): Promise<{ configuredPostCodes: number[] }> => {
+        await RecruitmentService.ensureStep2ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step2_configured_posts FROM office_recruitments WHERE office_id = ? AND rec_id = ? LIMIT 1`,
+            [officeId, recId]
+        );
+        if (!rows || rows.length === 0 || !rows[0].step2_configured_posts) {
+            return { configuredPostCodes: [] };
+        }
+        try {
+            const parsed = JSON.parse(rows[0].step2_configured_posts);
+            return { configuredPostCodes: Array.isArray(parsed) ? parsed.map(Number) : [] };
+        } catch {
+            return { configuredPostCodes: [] };
+        }
+    },
+
+    /**
+     * Mark a post_code as configured for Step 2 (called when user saves a post's section layout).
+     */
+    markPostAsConfigured: async (officeId: number, recId: number, postCode: number): Promise<void> => {
+        await RecruitmentService.ensureStep2ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step2_configured_posts FROM office_recruitments WHERE office_id = ? AND rec_id = ? LIMIT 1`,
+            [officeId, recId]
+        );
+        let current: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step2_configured_posts) {
+            try {
+                const parsed = JSON.parse(rows[0].step2_configured_posts);
+                current = Array.isArray(parsed) ? parsed.map(Number) : [];
+            } catch { /* ignore parse errors */ }
+        }
+        if (!current.includes(postCode)) {
+            current.push(postCode);
+        }
+        await AppDataSource.query(
+            `UPDATE office_recruitments SET step2_configured_posts = ? WHERE office_id = ? AND rec_id = ?`,
+            [JSON.stringify(current), officeId, recId]
+        );
+    },
+
+    /**
      * Get sections joined with section_master for a recruitment
      */
     getSections: async (officeId: number, recId: number, _postCode?: number) => {
@@ -610,12 +670,14 @@ export const RecruitmentService = {
     },
 
     /**
-     * Reorder sections (update sec_poition & sec_active)
+     * Reorder sections (update sec_poition & sec_active).
+     * Optionally marks the given post_code as configured in step2_configured_posts.
      */
     reorderSections: async (
         officeId: number,
         recId: number,
-        sections: { sec_id: number; sec_poition: number; sec_active?: boolean | number }[]
+        sections: { sec_id: number; sec_poition: number; sec_active?: boolean | number }[],
+        postCode?: number
     ) => {
         const queryRunner = AppDataSource.createQueryRunner();
         await queryRunner.connect();
@@ -641,7 +703,518 @@ export const RecruitmentService = {
             }
 
             await queryRunner.commitTransaction();
+
+            // After committing section order, mark this post as explicitly configured
+            if (postCode) {
+                await RecruitmentService.markPostAsConfigured(officeId, recId, postCode);
+            }
+
             return { success: true, message: "Sections reordered successfully." };
+        } catch (error: any) {
+            await queryRunner.rollbackTransaction();
+            throw error;
+        } finally {
+            await queryRunner.release();
+        }
+    },
+
+    /**
+     * Helper to ensure field_order column exists in postfieldmaping
+     */
+    ensureFieldOrderColumn: async () => {
+        try {
+            const cols = await AppDataSource.query("SHOW COLUMNS FROM postfieldmaping LIKE 'field_order'");
+            if (!cols || cols.length === 0) {
+                await AppDataSource.query("ALTER TABLE postfieldmaping ADD COLUMN field_order INT DEFAULT 0");
+            }
+        } catch (e: any) {
+            console.warn("Could not check/add field_order column:", e.message);
+        }
+    },
+
+    /**
+     * Get post field mappings for a specific post_code and sec_id
+     * Joined with all_fields to guarantee all section fields are returned
+     */
+    getPostFields: async (officeId: number, postCode: number, secId: number) => {
+        await RecruitmentService.ensureFieldOrderColumn();
+
+        const query = `
+            SELECT 
+                ? AS office_id,
+                ? AS postcode,
+                COALESCE(pf.sec_id, af.sec_id) AS sec_id,
+                af.fieldname,
+                COALESCE(pf.fieldlabel, af.fieldlabel, af.fieldname) AS fieldlabel,
+                af.fieldlabel AS fieldlabel1,
+                COALESCE(pf.field_placeholder, af.field_placeholder, '') AS field_placeholder,
+                af.field_placeholder AS field_placeholder1,
+                af.fieldlength,
+                CASE 
+                    WHEN pf.enabled IS NOT NULL THEN (CASE WHEN pf.enabled = 1 OR pf.enabled = true THEN 1 ELSE 0 END)
+                    ELSE 1
+                END AS enabled,
+                CASE 
+                    WHEN pf.mendatory IS NOT NULL THEN (CASE WHEN pf.mendatory = 1 OR pf.mendatory = true THEN 1 ELSE 0 END)
+                    ELSE 0
+                END AS mendatory,
+                COALESCE(pf.field_order, 0) AS field_order,
+                COALESCE(pf.input_type, af.input_type) AS input_type,
+                COALESCE(pf.is_date, af.is_date) AS is_date,
+                COALESCE(pf.div_size, af.div_size) AS div_size,
+                COALESCE(pf.validation_rules, af.validation_rules) AS validation_rules,
+                COALESCE(pf.dropdown_src, af.dropdown_src) AS dropdown_src,
+                COALESCE(pf.field_dependancy, af.field_dependancy) AS field_dependancy,
+                COALESCE(pf.dependancy_value, af.dependancy_value) AS dependancy_value
+            FROM all_fields af
+            LEFT JOIN postfieldmaping pf 
+                ON af.fieldname = pf.fieldname 
+               AND pf.office_id = ? 
+               AND pf.postcode = ?
+            WHERE (af.sec_id = ? OR pf.sec_id = ?)
+            ORDER BY COALESCE(pf.field_order, 0) ASC, af.fieldname ASC
+        `;
+
+        const rows = await AppDataSource.query(query, [officeId, postCode, officeId, postCode, secId, secId]);
+
+        return {
+            success: true,
+            data: rows.map((r: any) => ({
+                office_id: Number(r.office_id),
+                postcode: Number(r.postcode),
+                sec_id: Number(r.sec_id),
+                fieldname: r.fieldname,
+                fieldlabel: r.fieldlabel,
+                fieldlabel1: r.fieldlabel1,
+                fieldlength: Number(r.fieldlength || 0),
+                field_placeholder: r.field_placeholder,
+                field_placeholder1: r.field_placeholder1,
+                enabled: Number(r.enabled) === 1,
+                mendatory: Number(r.mendatory) === 1,
+                field_order: Number(r.field_order),
+                input_type: r.input_type || "text",
+                is_date: Boolean(r.is_date),
+                div_size: r.div_size || "",
+                validation_rules: r.validation_rules || "",
+                dropdown_src: r.dropdown_src || "",
+                field_dependancy: r.field_dependancy || "",
+                dependancy_value: r.dependancy_value || ""
+            }))
+        };
+    },
+
+    /**
+     * Get all active Step 2 mapped fields for a specific post_code
+     */
+    getStep2MappedFields: async (officeId: number, postCode: number) => {
+        await RecruitmentService.ensureFieldOrderColumn();
+
+        const query = `
+            SELECT DISTINCT
+                af.fieldname,
+                COALESCE(pf.fieldlabel, af.fieldlabel, af.fieldname) AS fieldlabel,
+                af.sec_id,
+                CASE 
+                    WHEN pf.enabled IS NOT NULL THEN (CASE WHEN pf.enabled = 1 OR pf.enabled = true THEN 1 ELSE 0 END)
+                    ELSE 1
+                END AS enabled
+            FROM all_fields af
+            LEFT JOIN postfieldmaping pf 
+                ON af.fieldname = pf.fieldname 
+               AND pf.office_id = ? 
+               AND pf.postcode = ?
+            WHERE (pf.enabled IS NULL OR pf.enabled = 1 OR pf.enabled = true)
+            ORDER BY af.sec_id ASC, fieldlabel ASC
+        `;
+
+        const rows = await AppDataSource.query(query, [officeId, postCode]);
+
+        return {
+            success: true,
+            data: rows.map((r: any) => ({
+                fieldname: r.fieldname,
+                fieldlabel: r.fieldlabel,
+                sec_id: Number(r.sec_id),
+                enabled: Number(r.enabled) === 1
+            }))
+        };
+    },
+
+    /**
+     * Update post field mappings (label, placeholder, enabled, mendatory, field_order)
+     * Inserts into postfieldmaping if missing or updates if existing
+     */
+    updatePostFields: async (
+        officeId: number,
+        postCode: number,
+        secId: number,
+        fields: Array<{
+            fieldname: string;
+            fieldlabel?: string;
+            field_placeholder?: string;
+            enabled?: boolean | number;
+            mendatory?: boolean | number;
+            field_order?: number;
+        }>
+    ) => {
+        await RecruitmentService.ensureFieldOrderColumn();
+        const queryRunner = AppDataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+
+        try {
+            for (const item of fields) {
+                const fname = item.fieldname;
+                const flabel = item.fieldlabel !== undefined ? item.fieldlabel : null;
+                const fplace = item.field_placeholder !== undefined ? item.field_placeholder : null;
+                const enab = item.enabled !== undefined ? (item.enabled ? 1 : 0) : 1;
+                const mend = item.mendatory !== undefined ? (item.mendatory ? 1 : 0) : 0;
+                const order = item.field_order !== undefined ? Number(item.field_order) : 0;
+
+                await queryRunner.query(
+                    `INSERT INTO postfieldmaping (office_id, postcode, fieldname, sec_id, fieldlabel, field_placeholder, enabled, mendatory, field_order)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE
+                        sec_id = VALUES(sec_id),
+                        fieldlabel = COALESCE(VALUES(fieldlabel), fieldlabel),
+                        field_placeholder = COALESCE(VALUES(field_placeholder), field_placeholder),
+                        enabled = VALUES(enabled),
+                        mendatory = VALUES(mendatory),
+                        field_order = VALUES(field_order)`,
+                    [officeId, postCode, fname, secId, flabel, fplace, enab, mend, order]
+                );
+            }
+
+            await queryRunner.commitTransaction();
+            return { success: true, message: "Post fields updated successfully." };
+        } catch (error: any) {
+            await queryRunner.rollbackTransaction();
+            throw error;
+        } finally {
+            await queryRunner.release();
+        }
+    },
+
+    /**
+     * Ensure step3_configured_posts column exists in office_recruitments.
+     */
+    ensureStep3ConfiguredPostsColumn: async () => {
+        try {
+            const cols = await AppDataSource.query("SHOW COLUMNS FROM office_recruitments LIKE 'step3_configured_posts'");
+            if (!cols || cols.length === 0) {
+                await AppDataSource.query("ALTER TABLE office_recruitments ADD COLUMN step3_configured_posts TEXT NULL DEFAULT NULL");
+            }
+        } catch (e: any) {
+            console.warn('Could not check/add step3_configured_posts column:', e.message);
+        }
+    },
+
+    /**
+     * Get which post_codes the user has explicitly saved in Step 3.
+     */
+    getConfiguredPostsStep3: async (officeId: number, recId: number): Promise<{ configuredPostCodes: number[] }> => {
+        await RecruitmentService.ensureStep3ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step3_configured_posts FROM office_recruitments WHERE office_id = ? AND rec_id = ? LIMIT 1`,
+            [officeId, recId]
+        );
+        if (!rows || rows.length === 0 || !rows[0].step3_configured_posts) {
+            return { configuredPostCodes: [] };
+        }
+        try {
+            const parsed = JSON.parse(rows[0].step3_configured_posts);
+            return { configuredPostCodes: Array.isArray(parsed) ? parsed.map(Number) : [] };
+        } catch {
+            return { configuredPostCodes: [] };
+        }
+    },
+
+    /**
+     * Mark a post_code as configured for Step 3.
+     */
+    markPostAsConfiguredStep3: async (officeId: number, recId: number, postCode: number): Promise<void> => {
+        await RecruitmentService.ensureStep3ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step3_configured_posts FROM office_recruitments WHERE office_id = ? AND rec_id = ? LIMIT 1`,
+            [officeId, recId]
+        );
+        let current: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step3_configured_posts) {
+            try {
+                const parsed = JSON.parse(rows[0].step3_configured_posts);
+                current = Array.isArray(parsed) ? parsed.map(Number) : [];
+            } catch { /* ignore */ }
+        }
+        if (!current.includes(postCode)) {
+            current.push(postCode);
+        }
+        await AppDataSource.query(
+            `UPDATE office_recruitments SET step3_configured_posts = ? WHERE office_id = ? AND rec_id = ?`,
+            [JSON.stringify(current), officeId, recId]
+        );
+    },
+
+    /**
+     * Get educational qualification mapping for a post_code
+     * LEFT JOIN qualification_name and postqualification_maping
+     */
+    getPostQualifications: async (officeId: number, postCode: number) => {
+        const query = `
+            SELECT 
+                q.q_name,
+                q.q_displayname, 
+                pq.post_code,
+                COALESCE(pq.slno, q.q_id) AS slno,
+                pq.q_name AS qn,
+                CASE 
+                    WHEN pq.mendatory IS NOT NULL THEN (CASE WHEN pq.mendatory = 1 OR pq.mendatory = true THEN 1 ELSE 0 END)
+                    ELSE 0
+                END AS mendatory
+            FROM qualification_name q
+            LEFT JOIN postqualification_maping pq 
+                ON q.q_name = pq.q_name 
+               AND pq.post_code = ? 
+               AND pq.office_id = ?
+            ORDER BY COALESCE(pq.slno, q.q_id) ASC, q.q_id ASC
+        `;
+
+        const rows = await AppDataSource.query(query, [postCode, officeId]);
+
+        return {
+            success: true,
+            data: rows.map((r: any) => ({
+                q_name: r.q_name,
+                q_displayname: r.q_displayname,
+                post_code: Number(postCode),
+                slno: Number(r.slno),
+                qn: r.qn || null,
+                enabled: Boolean(r.qn),
+                mendatory: Number(r.mendatory) === 1
+            }))
+        };
+    },
+
+    /**
+     * Save post qualification mappings for a specific post_code
+     */
+    updatePostQualifications: async (
+        officeId: number,
+        recId: number | undefined,
+        postCode: number,
+        qualifications: Array<{
+            q_name: string;
+            enabled?: boolean | number;
+            mendatory?: boolean | number;
+            slno?: number;
+        }>
+    ) => {
+        const queryRunner = AppDataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+
+        try {
+            // Delete existing mappings for this post_code and office_id
+            await queryRunner.query(
+                `DELETE FROM postqualification_maping WHERE office_id = ? AND post_code = ?`,
+                [officeId, postCode]
+            );
+
+            // Filter enabled ones and insert into postqualification_maping
+            let currentSlno = 1;
+            for (const item of qualifications) {
+                const isEnabled = item.enabled !== undefined ? Boolean(item.enabled) : true;
+                if (isEnabled) {
+                    const qName = item.q_name;
+                    const mend = item.mendatory ? 1 : 0;
+                    const slno = item.slno ? Number(item.slno) : currentSlno;
+
+                    await queryRunner.query(
+                        `INSERT INTO postqualification_maping (office_id, post_code, slno, q_name, mendatory)
+                         VALUES (?, ?, ?, ?, ?)`,
+                        [officeId, postCode, slno, qName, mend]
+                    );
+                    currentSlno++;
+                }
+            }
+
+            await queryRunner.commitTransaction();
+
+            if (recId) {
+                await RecruitmentService.markPostAsConfiguredStep3(officeId, recId, postCode);
+            }
+
+            return { success: true, message: "Educational qualifications updated successfully." };
+        } catch (error: any) {
+            await queryRunner.rollbackTransaction();
+            throw error;
+        } finally {
+            await queryRunner.release();
+        }
+    },
+
+    /**
+     * Ensure step4_configured_posts column exists in office_recruitments.
+     */
+    ensureStep4ConfiguredPostsColumn: async () => {
+        try {
+            const cols = await AppDataSource.query("SHOW COLUMNS FROM office_recruitments LIKE 'step4_configured_posts'");
+            if (!cols || cols.length === 0) {
+                await AppDataSource.query("ALTER TABLE office_recruitments ADD COLUMN step4_configured_posts TEXT NULL DEFAULT NULL");
+            }
+        } catch (e: any) {
+            console.warn('Could not check/add step4_configured_posts column:', e.message);
+        }
+    },
+
+    /**
+     * Get which post_codes the user has explicitly saved in Step 4.
+     */
+    getConfiguredPostsStep4: async (officeId: number, recId: number): Promise<{ configuredPostCodes: number[] }> => {
+        await RecruitmentService.ensureStep4ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step4_configured_posts FROM office_recruitments WHERE office_id = ? AND rec_id = ? LIMIT 1`,
+            [officeId, recId]
+        );
+        if (!rows || rows.length === 0 || !rows[0].step4_configured_posts) {
+            return { configuredPostCodes: [] };
+        }
+        try {
+            const parsed = JSON.parse(rows[0].step4_configured_posts);
+            return { configuredPostCodes: Array.isArray(parsed) ? parsed.map(Number) : [] };
+        } catch {
+            return { configuredPostCodes: [] };
+        }
+    },
+
+    /**
+     * Mark a post_code as configured for Step 4.
+     */
+    markPostAsConfiguredStep4: async (officeId: number, recId: number, postCode: number): Promise<void> => {
+        await RecruitmentService.ensureStep4ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step4_configured_posts FROM office_recruitments WHERE office_id = ? AND rec_id = ? LIMIT 1`,
+            [officeId, recId]
+        );
+        let current: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step4_configured_posts) {
+            try {
+                const parsed = JSON.parse(rows[0].step4_configured_posts);
+                current = Array.isArray(parsed) ? parsed.map(Number) : [];
+            } catch { /* ignore */ }
+        }
+        if (!current.includes(postCode)) {
+            current.push(postCode);
+        }
+        await AppDataSource.query(
+            `UPDATE office_recruitments SET step4_configured_posts = ? WHERE office_id = ? AND rec_id = ?`,
+            [JSON.stringify(current), officeId, recId]
+        );
+    },
+
+    /**
+     * Get document upload mapping for a post_code (Step 4)
+     * LEFT JOIN doc_name and postdoc_maping
+     */
+    getPostDocs: async (officeId: number, postCode: number) => {
+        const query = `
+            SELECT 
+                d.slno,
+                d.docname,
+                d.doc_display, 
+                pd.post_code,
+                pd.docname AS dn,
+                CASE 
+                    WHEN pd.mendatory IS NOT NULL THEN (CASE WHEN pd.mendatory = 1 OR pd.mendatory = true THEN 1 ELSE 0 END)
+                    ELSE 0
+                END AS mendatory,
+                COALESCE(pd.tab_dependancy, '') AS tab_dependancy,
+                COALESCE(pd.field_dependancy, '') AS field_dependancy,
+                COALESCE(pd.doc_size, d.doc_size, 100) AS doc_size
+            FROM doc_name d
+            LEFT JOIN postdoc_maping pd 
+                ON d.docname = pd.docname 
+               AND pd.post_code = ? 
+               AND pd.office_id = ?
+            ORDER BY COALESCE(pd.slno, d.slno) ASC, d.slno ASC
+        `;
+
+        const rows = await AppDataSource.query(query, [postCode, officeId]);
+
+        return {
+            success: true,
+            data: rows.map((r: any) => ({
+                slno: Number(r.slno),
+                docname: r.docname,
+                doc_display: r.doc_display,
+                post_code: Number(postCode),
+                dn: r.dn || null,
+                enabled: Boolean(r.dn),
+                mendatory: Number(r.mendatory) === 1,
+                tab_dependancy: r.tab_dependancy || '',
+                field_dependancy: r.field_dependancy || '',
+                doc_size: Number(r.doc_size) || 100,
+            }))
+        };
+    },
+
+    /**
+     * Save post document upload mappings for a specific post_code
+     */
+    updatePostDocs: async (
+        officeId: number,
+        recId: number | undefined,
+        postCode: number,
+        documents: Array<{
+            docname: string;
+            doc_display?: string;
+            enabled?: boolean | number;
+            mendatory?: boolean | number;
+            slno?: number;
+            tab_dependancy?: string;
+            field_dependancy?: string;
+            doc_size?: number | string;
+        }>
+    ) => {
+        const queryRunner = AppDataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+
+        try {
+            // Delete existing document mappings for this post_code and office_id
+            await queryRunner.query(
+                `DELETE FROM postdoc_maping WHERE office_id = ? AND post_code = ?`,
+                [officeId, postCode]
+            );
+
+            // Filter enabled ones and insert into postdoc_maping
+            let currentSlno = 1;
+            for (const item of documents) {
+                const isEnabled = item.enabled !== undefined ? Boolean(item.enabled) : true;
+                if (isEnabled) {
+                    const docname = item.docname;
+                    const docdisplay = item.doc_display || docname;
+                    const mend = item.mendatory ? 1 : 0;
+                    const slno = item.slno ? Number(item.slno) : currentSlno;
+                    const tabDep = item.tab_dependancy || '';
+                    const fieldDep = item.field_dependancy || '';
+                    const docSize = item.doc_size ? Number(item.doc_size) : 100;
+
+                    await queryRunner.query(
+                        `INSERT INTO postdoc_maping (office_id, post_code, slno, docname, docdisplay, mendatory, tab_dependancy, field_dependancy, doc_size)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                        [officeId, postCode, slno, docname, docdisplay, mend, tabDep, fieldDep, docSize]
+                    );
+                    currentSlno++;
+                }
+            }
+
+            await queryRunner.commitTransaction();
+
+            if (recId) {
+                await RecruitmentService.markPostAsConfiguredStep4(officeId, recId, postCode);
+            }
+
+            return { success: true, message: "Document upload mappings updated successfully." };
         } catch (error: any) {
             await queryRunner.rollbackTransaction();
             throw error;
@@ -650,3 +1223,4 @@ export const RecruitmentService = {
         }
     }
 };
+

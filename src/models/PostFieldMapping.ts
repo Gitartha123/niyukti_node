@@ -46,4 +46,7 @@ export class PostFieldMapping {
 
     @Column({ type: "varchar", length: 50, nullable: true })
     dependancy_value!: string;
+
+    @Column({ type: "int", default: 0, nullable: true })
+    field_order!: number;
 }

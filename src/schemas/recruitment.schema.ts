@@ -58,6 +58,7 @@ export const getSectionsQuerySchema = z.object({
 
 export const reorderSectionsSchema = z.object({
   rec_id: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "rec_id is required"),
+  post_code: z.union([z.string(), z.number()]).optional(),
   sections: z.array(
     z.object({
       sec_id: z.number(),
@@ -66,4 +67,50 @@ export const reorderSectionsSchema = z.object({
     })
   ).min(1, "At least one section must be provided"),
 });
+
+export const updatePostFieldsSchema = z.object({
+  post_code: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "post_code is required"),
+  sec_id: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "sec_id is required"),
+  fields: z.array(
+    z.object({
+      fieldname: z.string().min(1, "fieldname is required"),
+      fieldlabel: z.string().optional(),
+      field_placeholder: z.string().optional(),
+      enabled: z.union([z.boolean(), z.number()]).optional(),
+      mendatory: z.union([z.boolean(), z.number()]).optional(),
+      field_order: z.number().optional(),
+    })
+  ).min(1, "At least one field must be provided"),
+});
+
+export const updatePostQualificationsSchema = z.object({
+  rec_id: z.union([z.string(), z.number()]).optional(),
+  post_code: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "post_code is required"),
+  qualifications: z.array(
+    z.object({
+      q_name: z.string().min(1, "q_name is required"),
+      enabled: z.union([z.boolean(), z.number()]).optional(),
+      mendatory: z.union([z.boolean(), z.number()]).optional(),
+      slno: z.number().optional(),
+    })
+  ),
+});
+
+export const updatePostDocsSchema = z.object({
+  rec_id: z.union([z.string(), z.number()]).optional(),
+  post_code: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "post_code is required"),
+  documents: z.array(
+    z.object({
+      docname: z.string().min(1, "docname is required"),
+      doc_display: z.string().optional(),
+      enabled: z.union([z.boolean(), z.number()]).optional(),
+      mendatory: z.union([z.boolean(), z.number()]).optional(),
+      slno: z.number().optional(),
+      tab_dependancy: z.string().optional(),
+      field_dependancy: z.string().optional(),
+      doc_size: z.union([z.string(), z.number()]).optional(),
+    })
+  ),
+});
+
 
