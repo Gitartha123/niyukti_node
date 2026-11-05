@@ -1041,6 +1041,12 @@ export const RecruitmentService = {
 
             if (recId) {
                 await RecruitmentService.markPostAsConfiguredStep3(officeId, recId, postCode);
+                try {
+                    await AppDataSource.query(
+                        `UPDATE instruction_page SET ack_page = NULL WHERE rec_id = ? AND post_code = ?`,
+                        [recId, postCode]
+                    );
+                } catch { /* ignore */ }
             }
 
             return { success: true, message: "Educational qualifications updated successfully." };
@@ -1212,6 +1218,12 @@ export const RecruitmentService = {
 
             if (recId) {
                 await RecruitmentService.markPostAsConfiguredStep4(officeId, recId, postCode);
+                try {
+                    await AppDataSource.query(
+                        `UPDATE instruction_page SET ack_page = NULL WHERE rec_id = ? AND post_code = ?`,
+                        [recId, postCode]
+                    );
+                } catch { /* ignore */ }
             }
 
             return { success: true, message: "Document upload mappings updated successfully." };
@@ -1221,6 +1233,1180 @@ export const RecruitmentService = {
         } finally {
             await queryRunner.release();
         }
+    },
+
+    /**
+     * Helper to ensure step5_configured_posts column exists in office_recruitments
+     */
+    ensureStep5ConfiguredPostsColumn: async () => {
+        try {
+            const cols = await AppDataSource.query("SHOW COLUMNS FROM office_recruitments LIKE 'step5_configured_posts'");
+            if (!cols || cols.length === 0) {
+                await AppDataSource.query("ALTER TABLE office_recruitments ADD COLUMN step5_configured_posts JSON NULL");
+            }
+        } catch (e: any) {
+            console.warn("Could not check/add step5_configured_posts column:", e.message);
+        }
+    },
+
+    /**
+     * Get list of post_codes configured for Step 5
+     */
+    getConfiguredPostsStep5: async (recId: number) => {
+        await RecruitmentService.ensureStep5ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step5_configured_posts FROM office_recruitments WHERE rec_id = ?`,
+            [recId]
+        );
+        let configuredPostCodes: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step5_configured_posts) {
+            try {
+                const parsed = typeof rows[0].step5_configured_posts === 'string' 
+                    ? JSON.parse(rows[0].step5_configured_posts) 
+                    : rows[0].step5_configured_posts;
+                if (Array.isArray(parsed)) {
+                    configuredPostCodes = parsed.map(Number);
+                }
+            } catch { /* fallback empty */ }
+        }
+        return { configuredPostCodes };
+    },
+
+    /**
+     * Mark a post_code as configured for Step 5
+     */
+    markPostAsConfiguredStep5: async (officeId: number, recId: number, postCode: number) => {
+        await RecruitmentService.ensureStep5ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step5_configured_posts FROM office_recruitments WHERE office_id = ? AND rec_id = ?`,
+            [officeId, recId]
+        );
+        let current: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step5_configured_posts) {
+            try {
+                const parsed = typeof rows[0].step5_configured_posts === 'string'
+                    ? JSON.parse(rows[0].step5_configured_posts)
+                    : rows[0].step5_configured_posts;
+                current = Array.isArray(parsed) ? parsed.map(Number) : [];
+            } catch { /* ignore */ }
+        }
+        if (!current.includes(postCode)) {
+            current.push(postCode);
+        }
+        await AppDataSource.query(
+            `UPDATE office_recruitments SET step5_configured_posts = ? WHERE office_id = ? AND rec_id = ?`,
+            [JSON.stringify(current), officeId, recId]
+        );
+    },
+
+    /**
+     * Get post experience mapping for all posts or a specific post_code (Step 5)
+     * Matches query: SELECT * FROM post_experience WHERE office_id = ? AND rec_id = ? AND post_code = ?
+     */
+    getPostExperience: async (officeId: number, recId: number, postCode?: number) => {
+        let query = `
+            SELECT 
+                office_id,
+                rec_id,
+                post_code,
+                CASE WHEN experience = 1 OR experience = true THEN 1 ELSE 0 END AS experience,
+                CASE WHEN mandetory = 1 OR mandetory = true THEN 1 ELSE 0 END AS mandetory
+            FROM post_experience
+            WHERE office_id = ? AND rec_id = ?
+        `;
+        const params: any[] = [officeId, recId];
+
+        if (postCode && postCode > 0) {
+            query += ` AND post_code = ?`;
+            params.push(postCode);
+        }
+
+        const rows = await AppDataSource.query(query, params);
+
+        return {
+            success: true,
+            data: rows.map((r: any) => ({
+                office_id: Number(r.office_id),
+                rec_id: Number(r.rec_id),
+                post_code: Number(r.post_code),
+                experience: Number(r.experience) === 1,
+                mandetory: Number(r.mandetory) === 1
+            }))
+        };
+    },
+
+    /**
+     * Save post experience mapping for all posts or a specific post_code (Step 5)
+     */
+    updatePostExperience: async (
+        officeId: number,
+        recId: number,
+        postsData: Array<{
+            post_code: number | string;
+            experience?: boolean | number;
+            mandetory?: boolean | number;
+        }>
+    ) => {
+        const configuredList: number[] = [];
+
+        for (const item of postsData) {
+            const pCode = Number(item.post_code);
+            if (isNaN(pCode) || pCode <= 0) continue;
+
+            const expFlag = item.experience ? 1 : 0;
+            const mandFlag = item.mandetory ? 1 : 0;
+
+            const existing = await AppDataSource.query(
+                `SELECT office_id FROM post_experience WHERE office_id = ? AND rec_id = ? AND post_code = ?`,
+                [officeId, recId, pCode]
+            );
+
+            if (existing && existing.length > 0) {
+                await AppDataSource.query(
+                    `UPDATE post_experience SET experience = ?, mandetory = ? WHERE office_id = ? AND rec_id = ? AND post_code = ?`,
+                    [expFlag, mandFlag, officeId, recId, pCode]
+                );
+            } else {
+                await AppDataSource.query(
+                    `INSERT INTO post_experience (office_id, rec_id, post_code, experience, mandetory) VALUES (?, ?, ?, ?, ?)`,
+                    [officeId, recId, pCode, expFlag, mandFlag]
+                );
+            }
+
+            configuredList.push(pCode);
+        }
+
+        // Update configured posts in office_recruitments
+        await RecruitmentService.ensureStep5ConfiguredPostsColumn();
+        await AppDataSource.query(
+            `UPDATE office_recruitments SET step5_configured_posts = ? WHERE office_id = ? AND rec_id = ?`,
+            [JSON.stringify(configuredList), officeId, recId]
+        );
+
+        return { success: true, message: "Experience configuration saved for all posts." };
+    },
+
+    /**
+     * Finalize Step 5 (advance current_step to 6)
+     */
+    finalizeStep5: async (recId: number) => {
+        await AppDataSource.query(
+            `UPDATE office_recruitments 
+             SET current_step = GREATEST(COALESCE(current_step, 1), 6) 
+             WHERE rec_id = ?`,
+            [recId]
+        );
+        return { success: true, message: "Step 5 finalized successfully." };
+    },
+
+    /**
+     * Helper to ensure step6_configured_posts column exists in office_recruitments
+     */
+    ensureStep6ConfiguredPostsColumn: async () => {
+        try {
+            const cols = await AppDataSource.query("SHOW COLUMNS FROM office_recruitments LIKE 'step6_configured_posts'");
+            if (!cols || cols.length === 0) {
+                await AppDataSource.query("ALTER TABLE office_recruitments ADD COLUMN step6_configured_posts JSON NULL");
+            }
+        } catch (e: any) {
+            console.warn("Could not check/add step6_configured_posts column:", e.message);
+        }
+    },
+
+    /**
+     * Get list of post_codes configured for Step 6
+     */
+    getConfiguredPostsStep6: async (recId: number) => {
+        await RecruitmentService.ensureStep6ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step6_configured_posts FROM office_recruitments WHERE rec_id = ?`,
+            [recId]
+        );
+        let configuredPostCodes: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step6_configured_posts) {
+            try {
+                const parsed = typeof rows[0].step6_configured_posts === 'string' 
+                    ? JSON.parse(rows[0].step6_configured_posts) 
+                    : rows[0].step6_configured_posts;
+                if (Array.isArray(parsed)) {
+                    configuredPostCodes = parsed.map(Number);
+                }
+            } catch { /* fallback empty */ }
+        }
+        return { configuredPostCodes };
+    },
+
+    /**
+     * Mark a post_code as configured for Step 6
+     */
+    markPostAsConfiguredStep6: async (officeId: number, recId: number, postCode: number) => {
+        await RecruitmentService.ensureStep6ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step6_configured_posts FROM office_recruitments WHERE office_id = ? AND rec_id = ?`,
+            [officeId, recId]
+        );
+        let current: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step6_configured_posts) {
+            try {
+                const parsed = typeof rows[0].step6_configured_posts === 'string'
+                    ? JSON.parse(rows[0].step6_configured_posts)
+                    : rows[0].step6_configured_posts;
+                current = Array.isArray(parsed) ? parsed.map(Number) : [];
+            } catch { /* ignore */ }
+        }
+        if (!current.includes(postCode)) {
+            current.push(postCode);
+        }
+        await AppDataSource.query(
+            `UPDATE office_recruitments SET step6_configured_posts = ? WHERE office_id = ? AND rec_id = ?`,
+            [JSON.stringify(current), officeId, recId]
+        );
+    },
+
+    /**
+     * Get reservation age relaxation & fee criteria for a post_code (Step 6)
+     * Queries: RIGHT JOIN rcategory ON post_category_age.category = rcategory.category
+     */
+    getPostCategoryAge: async (officeId: number, postCode: number) => {
+        // Default standard reservation categories
+        const defaultCategories = [
+            { category: 'UR / General', age_min: 18, age_max: 38, fee: 500, enabled: true },
+            { category: 'OBC (Non-Creamy)', age_min: 18, age_max: 41, fee: 500, enabled: true },
+            { category: 'SC', age_min: 18, age_max: 43, fee: 250, enabled: true },
+            { category: 'ST', age_min: 18, age_max: 43, fee: 250, enabled: true },
+            { category: 'EWS', age_min: 18, age_max: 38, fee: 500, enabled: true },
+            { category: 'PWD (Divyangjan)', age_min: 18, age_max: 48, fee: 0, enabled: true },
+            { category: 'Ex-Serviceman', age_min: 18, age_max: 45, fee: 0, enabled: true },
+        ];
+
+        // 1. Fetch master categories list from rcategory (if exists) or fallback to defaultCategories
+        let masterList: Array<{ pc_id: number; category: string; age_min: number; age_max: number; fee: number }> = [];
+        try {
+            const rcRows = await AppDataSource.query(
+                `SELECT DISTINCT id as pc_id, category, COALESCE(age_min, 18) as age_min, COALESCE(age_max, 38) as age_max FROM rcategory ORDER BY id ASC`
+            );
+            if (rcRows && rcRows.length > 0) {
+                masterList = rcRows.map((r: any, idx: number) => ({
+                    pc_id: Number(r.pc_id || idx + 1),
+                    category: String(r.category),
+                    age_min: Number(r.age_min || 18),
+                    age_max: Number(r.age_max || 38),
+                    fee: String(r.category).toLowerCase().includes('pwd') || String(r.category).toLowerCase().includes('ex-serv') ? 0 : 500
+                }));
+            }
+        } catch { /* ignore */ }
+
+        if (masterList.length === 0) {
+            masterList = defaultCategories.map((c, i) => ({
+                pc_id: i + 1,
+                category: c.category,
+                age_min: c.age_min,
+                age_max: c.age_max,
+                fee: c.fee
+            }));
+        }
+
+        // 2. Fetch saved rules for this post_code and office_id from post_category_age
+        let savedRows: any[] = [];
+        try {
+            savedRows = await AppDataSource.query(
+                `SELECT pc_id, category, age_min, age_max, fee FROM post_category_age WHERE office_id = ? AND (post_code = ? OR post_code = ?)`,
+                [officeId, String(postCode), postCode]
+            );
+        } catch { /* ignore */ }
+
+        // 3. Determine if this post has been saved/configured in post_category_age before
+        const isPostConfigured = savedRows && savedRows.length > 0;
+
+        // If configured before: categories present in savedRows are enabled=true, others missing are enabled=false (unchecked)!
+        // If not configured before: all master categories default to enabled=true.
+        const savedMap = new Map<string, any>();
+        if (savedRows) {
+            savedRows.forEach((r: any) => {
+                if (r.category) {
+                    savedMap.set(r.category.trim().toLowerCase(), r);
+                }
+            });
+        }
+
+        const resultCategories = masterList.map((m) => {
+            const key = m.category.trim().toLowerCase();
+            const savedItem = savedMap.get(key);
+
+            if (isPostConfigured) {
+                if (savedItem) {
+                    return {
+                        pc_id: Number(savedItem.pc_id || m.pc_id),
+                        office_id: Number(officeId),
+                        post_code: Number(postCode),
+                        category: m.category,
+                        age_min: Number(savedItem.age_min !== undefined && savedItem.age_min !== null ? savedItem.age_min : m.age_min),
+                        age_max: Number(savedItem.age_max !== undefined && savedItem.age_max !== null ? savedItem.age_max : m.age_max),
+                        fee: Number(savedItem.fee !== undefined && savedItem.fee !== null ? savedItem.fee : m.fee),
+                        enabled: true
+                    };
+                } else {
+                    return {
+                        pc_id: m.pc_id,
+                        office_id: Number(officeId),
+                        post_code: Number(postCode),
+                        category: m.category,
+                        age_min: m.age_min,
+                        age_max: m.age_max,
+                        fee: m.fee,
+                        enabled: false // UNCHECKED in backend!
+                    };
+                }
+            } else {
+                return {
+                    pc_id: m.pc_id,
+                    office_id: Number(officeId),
+                    post_code: Number(postCode),
+                    category: m.category,
+                    age_min: m.age_min,
+                    age_max: m.age_max,
+                    fee: m.fee,
+                    enabled: true
+                };
+            }
+        });
+
+        return {
+            success: true,
+            data: resultCategories
+        };
+    },
+
+    /**
+     * Save post category age relaxation & fee criteria for a specific post_code (Step 6)
+     */
+    updatePostCategoryAge: async (
+        officeId: number,
+        recId: number | undefined,
+        postCode: number,
+        categories: Array<{
+            category: string;
+            pc_id?: number | string;
+            age_min?: number | string;
+            age_max?: number | string;
+            fee?: number | string;
+            enabled?: boolean | number;
+        }>
+    ) => {
+        const queryRunner = AppDataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+
+        try {
+            // Delete existing category age entries for this post_code and office_id
+            await queryRunner.query(
+                `DELETE FROM post_category_age WHERE office_id = ? AND post_code = ?`,
+                [officeId, postCode]
+            );
+
+            // Insert enabled category age rules into post_category_age
+            let currentPcId = 1;
+            for (const item of categories) {
+                const isEnabled = item.enabled !== undefined ? Boolean(item.enabled) : true;
+                if (isEnabled) {
+                    const catName = item.category;
+                    const pcId = item.pc_id ? Number(item.pc_id) : currentPcId;
+                    const ageMin = item.age_min ? Number(item.age_min) : 18;
+                    const ageMax = item.age_max ? Number(item.age_max) : 38;
+                    const feeVal = item.fee !== undefined ? Number(item.fee) : 0;
+
+                    await queryRunner.query(
+                        `INSERT INTO post_category_age (office_id, pc_id, post_code, category, age_min, age_max, fee)
+                         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                        [officeId, pcId, String(postCode), catName, ageMin, ageMax, feeVal]
+                    );
+                    currentPcId++;
+                }
+            }
+
+            await queryRunner.commitTransaction();
+
+            if (recId) {
+                await RecruitmentService.markPostAsConfiguredStep6(officeId, recId, postCode);
+            }
+
+            return { success: true, message: "Age reservation & category fee criteria updated successfully." };
+        } catch (error: any) {
+            await queryRunner.rollbackTransaction();
+            throw error;
+        } finally {
+            await queryRunner.release();
+        }
+    },
+
+    /**
+     * Finalize Step 6 (advance current_step to 7)
+     */
+    finalizeStep6: async (recId: number) => {
+        await AppDataSource.query(
+            `UPDATE office_recruitments 
+             SET current_step = GREATEST(COALESCE(current_step, 1), 7) 
+             WHERE rec_id = ?`,
+            [recId]
+        );
+        return { success: true, message: "Step 6 finalized successfully." };
+    },
+
+    /**
+     * Helper to ensure step7_configured_posts column exists in office_recruitments
+     */
+    ensureStep7ConfiguredPostsColumn: async () => {
+        try {
+            const cols = await AppDataSource.query("SHOW COLUMNS FROM office_recruitments LIKE 'step7_configured_posts'");
+            if (!cols || cols.length === 0) {
+                await AppDataSource.query("ALTER TABLE office_recruitments ADD COLUMN step7_configured_posts JSON NULL");
+            }
+        } catch (e: any) {
+            console.warn("Could not check/add step7_configured_posts column:", e.message);
+        }
+    },
+
+    /**
+     * Get list of post_codes configured for Step 7
+     */
+    getConfiguredPostsStep7: async (recId: number) => {
+        await RecruitmentService.ensureStep7ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step7_configured_posts FROM office_recruitments WHERE rec_id = ?`,
+            [recId]
+        );
+        let configuredPostCodes: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step7_configured_posts) {
+            try {
+                const parsed = typeof rows[0].step7_configured_posts === 'string' 
+                    ? JSON.parse(rows[0].step7_configured_posts) 
+                    : rows[0].step7_configured_posts;
+                if (Array.isArray(parsed)) {
+                    configuredPostCodes = parsed.map(Number);
+                }
+            } catch { /* fallback empty */ }
+        }
+        return { configuredPostCodes };
+    },
+
+    /**
+     * Mark a post_code as configured for Step 7
+     */
+    markPostAsConfiguredStep7: async (officeId: number, recId: number, postCode: number) => {
+        await RecruitmentService.ensureStep7ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step7_configured_posts FROM office_recruitments WHERE office_id = ? AND rec_id = ?`,
+            [officeId, recId]
+        );
+        let current: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step7_configured_posts) {
+            try {
+                const parsed = typeof rows[0].step7_configured_posts === 'string'
+                    ? JSON.parse(rows[0].step7_configured_posts)
+                    : rows[0].step7_configured_posts;
+                current = Array.isArray(parsed) ? parsed.map(Number) : [];
+            } catch { /* ignore */ }
+        }
+        if (!current.includes(postCode)) {
+            current.push(postCode);
+        }
+        await AppDataSource.query(
+            `UPDATE office_recruitments SET step7_configured_posts = ? WHERE office_id = ? AND rec_id = ?`,
+            [JSON.stringify(current), officeId, recId]
+        );
+    },
+
+    /**
+     * Get age cut-off date for a post_code (Step 7)
+     * Matches query: SELECT * FROM age_cutoffdate WHERE office_id = ? AND post_code = ?
+     */
+    getAgeCutoffDate: async (officeId: number, postCode: number) => {
+        const query = `
+            SELECT 
+                office_id,
+                post_code,
+                id,
+                cdate
+            FROM age_cutoffdate
+            WHERE office_id = ? AND post_code = ?
+            ORDER BY id ASC
+        `;
+
+        const rows = await AppDataSource.query(query, [officeId, postCode]);
+
+        const formatDate = (d: any) => {
+            if (!d) return '';
+            if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d)) {
+                return d.slice(0, 10);
+            }
+            const dateObj = new Date(d);
+            return isNaN(dateObj.getTime()) ? '' : dateObj.toISOString().split('T')[0];
+        };
+
+        if (rows && rows.length > 0) {
+            const r = rows[0];
+            return {
+                success: true,
+                data: {
+                    office_id: Number(r.office_id),
+                    post_code: Number(r.post_code),
+                    id: Number(r.id || 1),
+                    cdate: formatDate(r.cdate),
+                    enabled: Boolean(r.cdate)
+                }
+            };
+        }
+
+        return {
+            success: true,
+            data: {
+                office_id: Number(officeId),
+                post_code: Number(postCode),
+                id: 1,
+                cdate: '',
+                enabled: false
+            }
+        };
+    },
+
+    /**
+     * Save age cut-off date for a specific post_code (Step 7)
+     */
+    updateAgeCutoffDate: async (
+        officeId: number,
+        recId: number | undefined,
+        postCode: number,
+        cdate: string,
+        enabled: boolean | number = true
+    ) => {
+        const isEnabled = Boolean(enabled);
+        const formattedDate = cdate ? cdate.slice(0, 10) : null;
+
+        const existing = await AppDataSource.query(
+            `SELECT office_id FROM age_cutoffdate WHERE office_id = ? AND post_code = ?`,
+            [officeId, postCode]
+        );
+
+        if (isEnabled && formattedDate) {
+            if (existing && existing.length > 0) {
+                await AppDataSource.query(
+                    `UPDATE age_cutoffdate SET cdate = ? WHERE office_id = ? AND post_code = ?`,
+                    [formattedDate, officeId, postCode]
+                );
+            } else {
+                await AppDataSource.query(
+                    `INSERT INTO age_cutoffdate (office_id, post_code, id, cdate) VALUES (?, ?, ?, ?)`,
+                    [officeId, postCode, 1, formattedDate]
+                );
+            }
+        } else {
+            await AppDataSource.query(
+                `DELETE FROM age_cutoffdate WHERE office_id = ? AND post_code = ?`,
+                [officeId, postCode]
+            );
+        }
+
+        if (recId) {
+            await RecruitmentService.markPostAsConfiguredStep7(officeId, recId, postCode);
+        }
+
+        return { success: true, message: "Age cut-off date configuration updated successfully." };
+    },
+
+    /**
+     * Finalize Step 7 (advance current_step to 8)
+     */
+    finalizeStep7: async (recId: number) => {
+        await AppDataSource.query(
+            `UPDATE office_recruitments 
+             SET current_step = GREATEST(COALESCE(current_step, 1), 8) 
+             WHERE rec_id = ?`,
+            [recId]
+        );
+        return { success: true, message: "Step 7 finalized successfully." };
+    },
+
+    /**
+     * Helper to ensure step8_configured_posts column exists in office_recruitments
+     */
+    ensureStep8ConfiguredPostsColumn: async () => {
+        try {
+            const cols = await AppDataSource.query("SHOW COLUMNS FROM office_recruitments LIKE 'step8_configured_posts'");
+            if (!cols || cols.length === 0) {
+                await AppDataSource.query("ALTER TABLE office_recruitments ADD COLUMN step8_configured_posts JSON NULL");
+            }
+        } catch (e: any) {
+            console.warn("Could not check/add step8_configured_posts column:", e.message);
+        }
+    },
+
+    /**
+     * Get list of post_codes configured for Step 8
+     */
+    getConfiguredPostsStep8: async (recId: number) => {
+        await RecruitmentService.ensureStep8ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step8_configured_posts FROM office_recruitments WHERE rec_id = ?`,
+            [recId]
+        );
+        let configuredPostCodes: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step8_configured_posts) {
+            try {
+                const parsed = typeof rows[0].step8_configured_posts === 'string' 
+                    ? JSON.parse(rows[0].step8_configured_posts) 
+                    : rows[0].step8_configured_posts;
+                if (Array.isArray(parsed)) {
+                    configuredPostCodes = parsed.map(Number);
+                }
+            } catch { /* fallback empty */ }
+        }
+        return { configuredPostCodes };
+    },
+
+    /**
+     * Mark a post_code as configured for Step 8
+     */
+    markPostAsConfiguredStep8: async (officeId: number, recId: number, postCode: number) => {
+        await RecruitmentService.ensureStep8ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step8_configured_posts FROM office_recruitments WHERE office_id = ? AND rec_id = ?`,
+            [officeId, recId]
+        );
+        let current: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step8_configured_posts) {
+            try {
+                const parsed = typeof rows[0].step8_configured_posts === 'string'
+                    ? JSON.parse(rows[0].step8_configured_posts)
+                    : rows[0].step8_configured_posts;
+                current = Array.isArray(parsed) ? parsed.map(Number) : [];
+            } catch { /* ignore */ }
+        }
+        if (!current.includes(postCode)) {
+            current.push(postCode);
+        }
+        await AppDataSource.query(
+            `UPDATE office_recruitments SET step8_configured_posts = ? WHERE office_id = ? AND rec_id = ?`,
+            [JSON.stringify(current), officeId, recId]
+        );
+    },
+
+    /**
+     * Get Instruction Page template and aggregated parameters for live notice preview (Step 8)
+     */
+    getInstructionPage: async (officeId: number, recId: number, postCode?: number) => {
+        // 1. Fetch dates & recruitment details from office_recruitments
+        let advNo = '';
+        let recNumber = '';
+        let recTitle = '';
+        let recDateStr = '';
+        let fromDateStr = '';
+        let toDateStr = '';
+        let actualOfficeId = officeId;
+
+        const formatDate = (d: any) => {
+            if (!d) return '';
+            if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d)) return d.slice(0, 10);
+            const dateObj = new Date(d);
+            return isNaN(dateObj.getTime()) ? '' : dateObj.toISOString().split('T')[0];
+        };
+
+        try {
+            const recRows = await AppDataSource.query(
+                `SELECT rec_id, office_id, rec_number, rec_details, rec_date, start_date, end_date FROM office_recruitments WHERE rec_id = ?`,
+                [recId]
+            );
+            if (recRows && recRows.length > 0) {
+                if (recRows[0].office_id) actualOfficeId = Number(recRows[0].office_id);
+                recNumber = recRows[0].rec_number || '';
+                advNo = recNumber;
+                recTitle = recRows[0].rec_details || '';
+                recDateStr = formatDate(recRows[0].rec_date);
+                fromDateStr = formatDate(recRows[0].start_date);
+                toDateStr = formatDate(recRows[0].end_date);
+            }
+        } catch { /* ignore */ }
+
+        // 2. Fetch office name, code, address, district, state from office_master
+        let officeName = '';
+        let officeCode = '';
+        let officeAddress = '';
+        let stateCode = '';
+        let district = '';
+        let stateName = '';
+        let department = '';
+
+        try {
+            const officeRows = await AppDataSource.query(
+                `SELECT office_id, office_name, office_code, office_address, state_code, district FROM office_master WHERE office_id = ?`,
+                [actualOfficeId]
+            );
+            if (officeRows && officeRows.length > 0) {
+                officeName = officeRows[0].office_name || '';
+                officeCode = officeRows[0].office_code || '';
+                officeAddress = officeRows[0].office_address || '';
+                stateCode = officeRows[0].state_code || '';
+                district = officeRows[0].district || '';
+            }
+        } catch { /* ignore */ }
+
+        // Fetch state name from state_master
+        if (stateCode) {
+            try {
+                const stRows = await AppDataSource.query(
+                    `SELECT st_name FROM state_master WHERE st_code = ? LIMIT 1`,
+                    [stateCode]
+                );
+                if (stRows && stRows.length > 0) {
+                    stateName = stRows[0].st_name || '';
+                }
+            } catch { /* ignore */ }
+        }
+        if (!stateName) stateName = stateCode || 'India';
+
+        // Fetch department from recruiter_registration or derive from officeName
+        try {
+            const regRows = await AppDataSource.query(
+                `SELECT rname, pdept FROM recruiter_registration WHERE office_id = ? LIMIT 1`,
+                [actualOfficeId]
+            );
+            if (regRows && regRows.length > 0) {
+                department = regRows[0].rname || regRows[0].pdept || '';
+            }
+        } catch { /* ignore */ }
+
+        if (!department) {
+            if (officeName) {
+                department = officeName.toLowerCase().includes('department')
+                    ? officeName
+                    : `Department of ${officeName.replace(/Office\b/gi, '').trim() || officeName}`;
+            } else {
+                department = 'Department of Personnel & Administrative Reforms';
+            }
+        }
+
+        // 3. Fetch ALL posts for this recruitment
+        let posts: any[] = [];
+        let totalVacanciesAll = 0;
+
+        try {
+            const postRows = await AppDataSource.query(
+                `SELECT post_code, post_name, total_vacancy, pay_band, office_id FROM post WHERE rec_id = ? AND office_id = ? ORDER BY post_code ASC`,
+                [recId, actualOfficeId]
+            );
+
+            const allPosts = (postRows && postRows.length > 0)
+                ? postRows
+                : (await AppDataSource.query(`SELECT post_code, post_name, total_vacancy, pay_band, office_id FROM post WHERE rec_id = ? ORDER BY post_code ASC`, [recId]));
+
+            for (const p of allPosts) {
+                const pCode = Number(p.post_code);
+                const postOfficeId = Number(p.office_id) || actualOfficeId;
+                const pVac = Number(p.total_vacancy) || 0;
+                totalVacanciesAll += pVac;
+
+                // Qualifications: ONLY qualifications enabled/selected for this specific post
+                let pQuals: any[] = [];
+                try {
+                    const qRes = await RecruitmentService.getPostQualifications(postOfficeId, pCode);
+                    if (qRes?.data) {
+                        pQuals = qRes.data
+                            .filter((q: any) => q.enabled)
+                            .map((q: any) => ({
+                                q_name: q.q_name,
+                                q_displayname: q.q_displayname,
+                                fieldlabel: q.q_displayname || q.q_name,
+                                mendatory: Boolean(q.mendatory),
+                                enabled: true
+                            }));
+                    }
+                } catch { /* ignore */ }
+
+                // Documents: ONLY documents enabled/selected for this specific post
+                let pDocs: any[] = [];
+                try {
+                    const dRes = await RecruitmentService.getPostDocs(postOfficeId, pCode);
+                    if (dRes?.data) {
+                        pDocs = dRes.data
+                            .filter((d: any) => d.enabled)
+                            .map((d: any) => ({
+                                docname: d.docname,
+                                doc_display: d.doc_display,
+                                doc_size: d.doc_size,
+                                mendatory: Boolean(d.mendatory),
+                                enabled: true
+                            }));
+                    }
+                } catch { /* ignore */ }
+
+                // Experience: for this specific post
+                let pExp: any = null;
+                try {
+                    const eRes = await RecruitmentService.getPostExperience(postOfficeId, recId, pCode);
+                    if (eRes?.data && eRes.data.length > 0) pExp = eRes.data[0];
+                } catch { /* ignore */ }
+
+                // Age & Fee
+                let pAge: any[] = [];
+                try {
+                    const aRes = await RecruitmentService.getPostCategoryAge(postOfficeId, pCode);
+                    if (aRes?.data) {
+                        const enabled = aRes.data.filter((c: any) => c.enabled);
+                        pAge = enabled.length > 0 ? enabled : aRes.data;
+                    }
+                } catch { /* ignore */ }
+
+                // Cutoff date
+                let pCutoff = '';
+                try {
+                    const cutRes = await RecruitmentService.getAgeCutoffDate(postOfficeId, pCode);
+                    if (cutRes?.data?.cdate) pCutoff = cutRes.data.cdate;
+                } catch { /* ignore */ }
+
+                // Form fields: ONLY fields enabled for this specific post
+                let pFields: string[] = [];
+                try {
+                    const fRows = await AppDataSource.query(
+                        `SELECT COALESCE(fieldlabel, fieldname) AS flabel FROM postfieldmaping WHERE office_id = ? AND postcode = ? AND enabled = 1 ORDER BY field_order ASC, sec_id ASC`,
+                        [postOfficeId, pCode]
+                    );
+                    if (fRows) pFields = fRows.map((r: any) => r.flabel).filter(Boolean);
+                } catch { /* ignore */ }
+
+                posts.push({
+                    post_code: pCode,
+                    post_name: p.post_name,
+                    total_vacancy: p.total_vacancy ? String(p.total_vacancy) : '0',
+                    pay_band: p.pay_band || 'Standard Govt Pay Scale',
+                    qualifications: pQuals,
+                    documents: pDocs,
+                    experience: pExp,
+                    age_categories: pAge,
+                    cutoff_date: pCutoff,
+                    form_fields: pFields
+                });
+            }
+        } catch { /* ignore */ }
+
+        // 4. Query instruction_page for existing custom instruction
+        let rawInstruction = '';
+        try {
+            const ipageRows = await AppDataSource.query(
+                `SELECT instruction FROM instruction_page WHERE rec_id = ? ORDER BY (CASE WHEN post_code = 0 THEN 0 ELSE 1 END), ipage_id DESC LIMIT 1`,
+                [recId]
+            );
+            if (ipageRows && ipageRows.length > 0 && ipageRows[0].instruction) {
+                rawInstruction = ipageRows[0].instruction;
+            }
+        } catch { /* ignore */ }
+
+        let cleanCustomInstruction = rawInstruction
+            .replace(/<<\$doc_list>>|&lt;&lt;\$doc_list&gt;&gt;/gi, '')
+            .replace(/<<\$age_details>>|&lt;&lt;\$age_details&gt;&gt;/gi, '')
+            .replace(/<<\$from_date>>|&lt;&lt;\$from_date&gt;&gt;/gi, '')
+            .replace(/<<\$to_date>>|&lt;&lt;\$to_date&gt;&gt;/gi, '')
+            .trim();
+
+        const primaryPost = posts[0] || {};
+
+        return {
+            success: true,
+            data: {
+                office_id: Number(actualOfficeId),
+                rec_id: Number(recId),
+                post_code: postCode ? Number(postCode) : 0,
+                adv_no: advNo,
+                rec_number: recNumber,
+                rec_title: recTitle,
+                rec_date: recDateStr,
+                from_date: fromDateStr,
+                to_date: toDateStr,
+                office_name: officeName,
+                office_code: officeCode,
+                office_address: officeAddress,
+                state_code: stateCode,
+                state_name: stateName,
+                district: district,
+                department: department,
+                posts: posts,
+                total_vacancies: totalVacanciesAll,
+                // Primary post fields for fallback
+                post_name: primaryPost.post_name || 'Posts',
+                total_vacancy: String(totalVacanciesAll),
+                pay_band: primaryPost.pay_band || 'Standard Govt Pay Scale',
+                cutoff_date: primaryPost.cutoff_date || '',
+                qualifications: primaryPost.qualifications || [],
+                documents: primaryPost.documents || [],
+                experience: primaryPost.experience || null,
+                age_categories: primaryPost.age_categories || [],
+                form_fields: primaryPost.form_fields || [],
+                custom_instruction: cleanCustomInstruction,
+                raw_instruction: cleanCustomInstruction,
+                rendered_instruction: cleanCustomInstruction,
+                doc_list_html: '',
+                age_details_html: ''
+            }
+        };
+    },
+
+    /**
+     * Save instruction page text for a recruitment / post_code (Step 8)
+     */
+    updateInstructionPage: async (
+        officeId: number,
+        recId: number,
+        postCode: number = 0,
+        instruction: string
+    ) => {
+        const targetPCode = Number(postCode) || 0;
+        const existing = await AppDataSource.query(
+            `SELECT ipage_id FROM instruction_page WHERE rec_id = ? AND post_code = ?`,
+            [recId, targetPCode]
+        );
+
+        if (existing && existing.length > 0) {
+            await AppDataSource.query(
+                `UPDATE instruction_page SET instruction = ?, office_id = ? WHERE rec_id = ? AND post_code = ?`,
+                [instruction, officeId, recId, targetPCode]
+            );
+        } else {
+            const maxIpage = await AppDataSource.query(
+                `SELECT COALESCE(MAX(ipage_id), 0) AS max_ipage_id FROM instruction_page WHERE rec_id = ? AND post_code = ?`,
+                [recId, targetPCode]
+            );
+            const ipageId = Number(maxIpage[0]?.max_ipage_id || 0) + 1;
+
+            await AppDataSource.query(
+                `INSERT INTO instruction_page (office_id, rec_id, post_code, ipage_id, instruction) VALUES (?, ?, ?, ?, ?)`,
+                [officeId, recId, targetPCode, ipageId, instruction]
+            );
+        }
+
+        // Also update all mapped posts for this recruitment in instruction_page and mark step8 configured
+        try {
+            const postRows = await AppDataSource.query(
+                `SELECT post_code FROM post WHERE rec_id = ?`,
+                [recId]
+            );
+            if (postRows && postRows.length > 0) {
+                const allPCodes: number[] = postRows.map((r: any) => Number(r.post_code)).filter(Boolean);
+                for (const p of allPCodes) {
+                    await AppDataSource.query(
+                        `UPDATE instruction_page SET instruction = ?, office_id = ? WHERE rec_id = ? AND post_code = ?`,
+                        [instruction, officeId, recId, p]
+                    );
+                }
+                await AppDataSource.query(
+                    `UPDATE office_recruitments SET step8_configured_posts = ? WHERE rec_id = ?`,
+                    [JSON.stringify(allPCodes), recId]
+                );
+            }
+        } catch { /* ignore */ }
+
+        return { success: true, message: "Instruction page updated successfully." };
+    },
+
+    /**
+     * Finalize Step 8 (advance current_step to 9)
+     */
+    finalizeStep8: async (recId: number) => {
+        await AppDataSource.query(
+            `UPDATE office_recruitments 
+             SET current_step = GREATEST(COALESCE(current_step, 1), 9) 
+             WHERE rec_id = ?`,
+            [recId]
+        );
+        return { success: true, message: "Step 8 finalized successfully." };
+    },
+
+    /**
+     * Helper to ensure step9_configured_posts column exists in office_recruitments
+     */
+    ensureStep9ConfiguredPostsColumn: async () => {
+        try {
+            const cols = await AppDataSource.query("SHOW COLUMNS FROM office_recruitments LIKE 'step9_configured_posts'");
+            if (!cols || cols.length === 0) {
+                await AppDataSource.query("ALTER TABLE office_recruitments ADD COLUMN step9_configured_posts JSON NULL");
+            }
+        } catch (e: any) {
+            console.warn("Could not check/add step9_configured_posts column:", e.message);
+        }
+    },
+
+    /**
+     * Get list of post_codes configured for Step 9 (Acknowledgement)
+     */
+    getConfiguredPostsStep9: async (recId: number) => {
+        await RecruitmentService.ensureStep9ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step9_configured_posts FROM office_recruitments WHERE rec_id = ?`,
+            [recId]
+        );
+        let configuredPostCodes: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step9_configured_posts) {
+            try {
+                const parsed = typeof rows[0].step9_configured_posts === 'string' 
+                    ? JSON.parse(rows[0].step9_configured_posts) 
+                    : rows[0].step9_configured_posts;
+                if (Array.isArray(parsed)) {
+                    configuredPostCodes = parsed.map(Number);
+                }
+            } catch { /* fallback empty */ }
+        }
+
+        // Also check if instruction_page has ack_page configured for any posts
+        if (configuredPostCodes.length === 0) {
+            try {
+                const ackRows = await AppDataSource.query(
+                    `SELECT post_code FROM instruction_page WHERE rec_id = ? AND ack_page IS NOT NULL AND TRIM(ack_page) != ''`,
+                    [recId]
+                );
+                if (ackRows && ackRows.length > 0) {
+                    configuredPostCodes = ackRows.map((r: any) => Number(r.post_code)).filter(Boolean);
+                }
+            } catch { /* ignore */ }
+        }
+
+        return { configuredPostCodes };
+    },
+
+    /**
+     * Mark a post_code as configured for Step 9
+     */
+    markPostAsConfiguredStep9: async (officeId: number, recId: number, postCode: number) => {
+        await RecruitmentService.ensureStep9ConfiguredPostsColumn();
+        const rows = await AppDataSource.query(
+            `SELECT step9_configured_posts FROM office_recruitments WHERE office_id = ? AND rec_id = ?`,
+            [officeId, recId]
+        );
+        let current: number[] = [];
+        if (rows && rows.length > 0 && rows[0].step9_configured_posts) {
+            try {
+                const parsed = typeof rows[0].step9_configured_posts === 'string'
+                    ? JSON.parse(rows[0].step9_configured_posts)
+                    : rows[0].step9_configured_posts;
+                current = Array.isArray(parsed) ? parsed.map(Number) : [];
+            } catch { /* ignore */ }
+        }
+        if (!current.includes(postCode)) {
+            current.push(postCode);
+        }
+        await AppDataSource.query(
+            `UPDATE office_recruitments SET step9_configured_posts = ? WHERE office_id = ? AND rec_id = ?`,
+            [JSON.stringify(current), officeId, recId]
+        );
+    },
+
+    /**
+     * Get Acknowledgement Page template & aggregated parameters for Step 9
+     */
+    getAcknowledgementPage: async (officeId: number, recId: number, postCode?: number) => {
+        const baseResult = await RecruitmentService.getInstructionPage(officeId, recId, postCode);
+        const baseData = baseResult.data;
+
+        let customAck = '';
+        const targetPCode = postCode ? Number(postCode) : 0;
+        try {
+            if (targetPCode > 0) {
+                const ipageRows = await AppDataSource.query(
+                    `SELECT ack_page FROM instruction_page WHERE rec_id = ? AND post_code = ? ORDER BY ipage_id DESC LIMIT 1`,
+                    [recId, targetPCode]
+                );
+                if (ipageRows && ipageRows.length > 0 && ipageRows[0].ack_page) {
+                    customAck = ipageRows[0].ack_page;
+                }
+            }
+        } catch { /* ignore */ }
+
+        const selectedPostObj = baseData.posts?.find((p: any) => p.post_code === targetPCode) || baseData.posts?.[0] || {};
+
+        if (customAck && selectedPostObj) {
+            const currentQuals = selectedPostObj.qualifications || [];
+            const currentDocs = (selectedPostObj.documents || []).filter(
+                (d: any) => !['photo', 'signature'].includes((d.docname || '').toLowerCase())
+            );
+            const qualMatches = new Set(Array.from(customAck.matchAll(/\{\{QUAL_(\d+)_STREAM\}\}/g), (m: any) => Number(m[1])));
+            const docMatches = new Set(Array.from(customAck.matchAll(/\{\{DOC_(\d+)_STATUS\}\}/g), (m: any) => Number(m[1])));
+
+            if (qualMatches.size !== currentQuals.length || docMatches.size !== currentDocs.length) {
+                customAck = '';
+                try {
+                    await AppDataSource.query(
+                        `UPDATE instruction_page SET ack_page = NULL WHERE rec_id = ? AND post_code = ?`,
+                        [recId, targetPCode]
+                    );
+                } catch { /* ignore */ }
+            }
+        }
+
+        return {
+            success: true,
+            data: {
+                ...baseData,
+                post_code: targetPCode,
+                selected_post: selectedPostObj,
+                custom_ack: customAck.trim(),
+                ack_page: customAck.trim()
+            }
+        };
+    },
+
+    /**
+     * Update Acknowledgement page text for a post_code (Step 9)
+     */
+    updateAcknowledgementPage: async (
+        officeId: number,
+        recId: number,
+        postCode: number,
+        ackPage: string
+    ) => {
+        const targetPCode = Number(postCode) || 0;
+        const existing = await AppDataSource.query(
+            `SELECT ipage_id FROM instruction_page WHERE rec_id = ? AND post_code = ?`,
+            [recId, targetPCode]
+        );
+
+        if (existing && existing.length > 0) {
+            await AppDataSource.query(
+                `UPDATE instruction_page SET ack_page = ?, office_id = ? WHERE rec_id = ? AND post_code = ?`,
+                [ackPage, officeId, recId, targetPCode]
+            );
+        } else {
+            const maxIpage = await AppDataSource.query(
+                `SELECT COALESCE(MAX(ipage_id), 0) AS max_ipage_id FROM instruction_page WHERE rec_id = ? AND post_code = ?`,
+                [recId, targetPCode]
+            );
+            const ipageId = Number(maxIpage[0]?.max_ipage_id || 0) + 1;
+
+            // Fetch existing base instruction for rec_id if present to keep instruction intact
+            const baseInst = await AppDataSource.query(
+                `SELECT instruction FROM instruction_page WHERE rec_id = ? ORDER BY ipage_id ASC LIMIT 1`,
+                [recId]
+            );
+            const defaultInstruction = baseInst?.[0]?.instruction || '';
+
+            await AppDataSource.query(
+                `INSERT INTO instruction_page (office_id, rec_id, post_code, ipage_id, instruction, ack_page) VALUES (?, ?, ?, ?, ?, ?)`,
+                [officeId, recId, targetPCode, ipageId, defaultInstruction, ackPage]
+            );
+        }
+
+        await RecruitmentService.markPostAsConfiguredStep9(officeId, recId, targetPCode);
+
+        return { success: true, message: "Acknowledgement page updated successfully." };
+    },
+
+    /**
+     * Finalize Step 9 (advance current_step to 9 and complete wizard)
+     */
+    finalizeStep9: async (recId: number) => {
+        await AppDataSource.query(
+            `UPDATE office_recruitments 
+             SET current_step = GREATEST(COALESCE(current_step, 1), 9) 
+             WHERE rec_id = ?`,
+            [recId]
+        );
+        return { success: true, message: "Step 9 Acknowledgement finalized successfully." };
     }
 };
+
 

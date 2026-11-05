@@ -27,7 +27,7 @@ async function runMigrations() {
         `ALTER TABLE dashboard_links MODIFY link varchar(200) NULL DEFAULT NULL, MODIFY link_icon varchar(30) NULL DEFAULT NULL, MODIFY is_file tinyint(1) NULL DEFAULT 0`,
         `ALTER TABLE section MODIFY sec_name varchar(30) NULL DEFAULT NULL, MODIFY sec_label varchar(200) NULL DEFAULT NULL, MODIFY sec_poition int NULL DEFAULT 0, MODIFY sec_icon varchar(20) NULL DEFAULT NULL, MODIFY copy_checkbox tinyint(1) NULL DEFAULT 0`,
         `ALTER TABLE postfieldmaping MODIFY fieldlabel varchar(100) NULL DEFAULT NULL, MODIFY field_placeholder varchar(100) NULL DEFAULT NULL, MODIFY sec_id int NULL DEFAULT 0, MODIFY input_type varchar(30) NULL DEFAULT NULL, MODIFY is_date tinyint(1) NULL DEFAULT 0, MODIFY div_size varchar(30) NULL DEFAULT NULL, MODIFY validation_rules text NULL DEFAULT NULL, MODIFY dropdown_src varchar(50) NULL DEFAULT NULL, MODIFY field_dependancy varchar(30) NULL DEFAULT NULL, MODIFY dependancy_value varchar(50) NULL DEFAULT NULL`,
-        `ALTER TABLE instruction_page MODIFY ack_page text NULL DEFAULT NULL`,
+        `ALTER TABLE instruction_page MODIFY instruction mediumtext NULL DEFAULT NULL, MODIFY ack_page mediumtext NULL DEFAULT NULL`,
 
         // 1. Create auth_menu table if it doesn't exist
         `CREATE TABLE IF NOT EXISTS auth_menu (

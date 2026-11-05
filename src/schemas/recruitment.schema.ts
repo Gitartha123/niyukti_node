@@ -113,4 +113,53 @@ export const updatePostDocsSchema = z.object({
   ),
 });
 
+export const updatePostExperienceSchema = z.object({
+  rec_id: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "rec_id is required"),
+  posts: z.array(
+    z.object({
+      post_code: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "post_code is required"),
+      experience: z.union([z.boolean(), z.number()]).optional(),
+      mandetory: z.union([z.boolean(), z.number()]).optional(),
+    })
+  ).optional(),
+  post_code: z.union([z.string(), z.number()]).optional(),
+  experience: z.union([z.boolean(), z.number()]).optional(),
+  mandetory: z.union([z.boolean(), z.number()]).optional(),
+});
+
+export const updatePostCategoryAgeSchema = z.object({
+  rec_id: z.union([z.string(), z.number()]).optional(),
+  post_code: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "post_code is required"),
+  categories: z.array(
+    z.object({
+      category: z.string().min(1, "category is required"),
+      pc_id: z.union([z.string(), z.number()]).optional(),
+      age_min: z.union([z.string(), z.number()]).optional(),
+      age_max: z.union([z.string(), z.number()]).optional(),
+      fee: z.union([z.string(), z.number()]).optional(),
+      enabled: z.union([z.boolean(), z.number()]).optional(),
+    })
+  ),
+});
+
+export const updateAgeCutoffDateSchema = z.object({
+  rec_id: z.union([z.string(), z.number()]).optional(),
+  post_code: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "post_code is required"),
+  cdate: z.string().optional().or(z.literal("")),
+  enabled: z.union([z.boolean(), z.number()]).optional(),
+});
+
+export const updateInstructionPageSchema = z.object({
+  rec_id: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "rec_id is required"),
+  post_code: z.union([z.string(), z.number()]).optional(),
+  instruction: z.string().min(1, "instruction is required"),
+});
+
+export const updateAcknowledgementPageSchema = z.object({
+  rec_id: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "rec_id is required"),
+  post_code: z.union([z.string(), z.number()]).refine((val) => Boolean(val), "post_code is required"),
+  ack_page: z.string().min(1, "ack_page is required"),
+});
+
+
 

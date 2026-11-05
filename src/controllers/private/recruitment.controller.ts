@@ -275,6 +275,41 @@ export const RecruitmentController = {
     },
 
     /**
+     * Get all active Step 2 mapped fields for a post (for document field dependencies mapping)
+     */
+    getStep2MappedFields: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.query.office_id;
+            const postCode = Number(req.query.post_code);
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) {
+                        officeId = user.office_id;
+                    }
+                }
+            }
+
+            if (officeId) {
+                officeId = Number(officeId);
+            }
+
+            if (!officeId || isNaN(postCode)) {
+                return res.status(400).json({ message: "Office ID and post_code are required" });
+            }
+
+            const result = await RecruitmentService.getStep2MappedFields(officeId, postCode);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getStep2MappedFields controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to fetch step 2 mapped fields." });
+        }
+    },
+
+    /**
      * Update post field mapping configuration & order
      */
     
@@ -613,7 +648,586 @@ export const RecruitmentController = {
             console.error("Error in finalizeStep4 controller:", error);
             return res.status(500).json({ message: error.message || "Failed to finalize step 4." });
         }
+    },
+
+    /**
+     * Get configured posts for Step 5
+     */
+    getConfiguredPostsStep5: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const recId = Number(req.query.rec_id);
+            if (!recId) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+            const result = await RecruitmentService.getConfiguredPostsStep5(recId);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getConfiguredPostsStep5 controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to fetch configured posts for Step 5." });
+        }
+    },
+
+    /**
+     * Get post experience mapping (Step 5)
+     */
+    getPostExperience: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.query.office_id;
+            const rec_id = Number(req.query.rec_id);
+            const post_code = req.query.post_code ? Number(req.query.post_code) : undefined;
+
+            if (!rec_id) {
+                return res.status(400).json({ message: "rec_id query parameter is required" });
+            }
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) officeId = user.office_id;
+                }
+            }
+
+            if (!officeId) {
+                const rows = await AppDataSource.query(`SELECT office_id FROM office_recruitments WHERE rec_id = ?`, [rec_id]);
+                if (rows && rows.length > 0) {
+                    officeId = rows[0].office_id;
+                }
+            }
+
+            const result = await RecruitmentService.getPostExperience(Number(officeId || 1), rec_id, post_code);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getPostExperience controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to fetch post experience." });
+        }
+    },
+
+    /**
+     * Update post experience mapping (Step 5 - supports single and batch save for all posts)
+     */
+    updatePostExperience: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.body.office_id;
+            const { rec_id, posts, post_code, experience, mandetory } = req.body;
+            const recId = Number(rec_id);
+
+            if (!recId) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) officeId = user.office_id;
+                }
+            }
+
+            if (!officeId) {
+                const rows = await AppDataSource.query(`SELECT office_id FROM office_recruitments WHERE rec_id = ?`, [recId]);
+                if (rows && rows.length > 0) {
+                    officeId = rows[0].office_id;
+                }
+            }
+
+            let postsData: Array<{ post_code: number | string; experience?: boolean | number; mandetory?: boolean | number }> = [];
+            if (Array.isArray(posts) && posts.length > 0) {
+                postsData = posts;
+            } else if (post_code) {
+                postsData = [{ post_code, experience, mandetory }];
+            }
+
+            const result = await RecruitmentService.updatePostExperience(
+                Number(officeId || 1),
+                recId,
+                postsData
+            );
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in updatePostExperience controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to update post experience." });
+        }
+    },
+
+    /**
+     * Finalize Step 5: advance current_step to 6
+     */
+    finalizeStep5: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const { rec_id } = req.body;
+            const recId = Number(rec_id);
+            if (!recId) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+
+            const result = await RecruitmentService.finalizeStep5(recId);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in finalizeStep5 controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to finalize step 5." });
+        }
+    },
+
+    /**
+     * Get configured posts for Step 6
+     */
+    getConfiguredPostsStep6: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const recId = Number(req.query.rec_id);
+            if (!recId) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+            const result = await RecruitmentService.getConfiguredPostsStep6(recId);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getConfiguredPostsStep6 controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to fetch configured posts for Step 6." });
+        }
+    },
+
+    /**
+     * Get reservation age & category fee criteria for a post_code (Step 6)
+     */
+    getPostCategoryAge: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.query.office_id;
+            const post_code = Number(req.query.post_code);
+
+            if (isNaN(post_code) || post_code <= 0) {
+                return res.status(400).json({ message: "post_code query parameter is required" });
+            }
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) officeId = user.office_id;
+                }
+            }
+
+            if (!officeId) {
+                const rec_id = req.query.rec_id ? Number(req.query.rec_id) : undefined;
+                if (rec_id) {
+                    const rows = await AppDataSource.query(`SELECT office_id FROM office_recruitments WHERE rec_id = ?`, [rec_id]);
+                    if (rows && rows.length > 0) officeId = rows[0].office_id;
+                }
+            }
+
+            const result = await RecruitmentService.getPostCategoryAge(Number(officeId || 1), post_code);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getPostCategoryAge controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to fetch post category age criteria." });
+        }
+    },
+
+    /**
+     * Update reservation age & category fee criteria for a post_code (Step 6)
+     */
+    updatePostCategoryAge: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.body.office_id;
+            const { rec_id, post_code, categories } = req.body;
+            const pCode = Number(post_code);
+            const recId = rec_id ? Number(rec_id) : undefined;
+
+            if (isNaN(pCode) || pCode <= 0) {
+                return res.status(400).json({ message: "post_code is required" });
+            }
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) officeId = user.office_id;
+                }
+            }
+
+            if (!officeId && recId) {
+                const rows = await AppDataSource.query(`SELECT office_id FROM office_recruitments WHERE rec_id = ?`, [recId]);
+                if (rows && rows.length > 0) officeId = rows[0].office_id;
+            }
+
+            const result = await RecruitmentService.updatePostCategoryAge(
+                Number(officeId || 1),
+                recId,
+                pCode,
+                categories
+            );
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in updatePostCategoryAge controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to update post category age criteria." });
+        }
+    },
+
+    /**
+     * Finalize Step 6: advance current_step to 7
+     */
+    finalizeStep6: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const { rec_id } = req.body;
+            const recId = Number(rec_id);
+            if (!recId) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+
+            const result = await RecruitmentService.finalizeStep6(recId);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in finalizeStep6 controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to finalize step 6." });
+        }
+    },
+
+    /**
+     * Get configured posts for Step 7
+     */
+    getConfiguredPostsStep7: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const recId = Number(req.query.rec_id);
+            if (!recId) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+            const result = await RecruitmentService.getConfiguredPostsStep7(recId);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getConfiguredPostsStep7 controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to fetch configured posts for Step 7." });
+        }
+    },
+
+    /**
+     * Get age cut-off date for a post_code (Step 7)
+     */
+    getAgeCutoffDate: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.query.office_id;
+            const post_code = Number(req.query.post_code);
+
+            if (isNaN(post_code) || post_code <= 0) {
+                return res.status(400).json({ message: "post_code query parameter is required" });
+            }
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) officeId = user.office_id;
+                }
+            }
+
+            if (!officeId) {
+                const rec_id = req.query.rec_id ? Number(req.query.rec_id) : undefined;
+                if (rec_id) {
+                    const rows = await AppDataSource.query(`SELECT office_id FROM office_recruitments WHERE rec_id = ?`, [rec_id]);
+                    if (rows && rows.length > 0) officeId = rows[0].office_id;
+                }
+            }
+
+            const result = await RecruitmentService.getAgeCutoffDate(Number(officeId || 1), post_code);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getAgeCutoffDate controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to fetch age cut-off date." });
+        }
+    },
+
+    /**
+     * Update age cut-off date for a post_code (Step 7)
+     */
+    updateAgeCutoffDate: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.body.office_id;
+            const { rec_id, post_code, cdate, enabled } = req.body;
+            const pCode = Number(post_code);
+            const recId = rec_id ? Number(rec_id) : undefined;
+
+            if (isNaN(pCode) || pCode <= 0) {
+                return res.status(400).json({ message: "post_code is required" });
+            }
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) officeId = user.office_id;
+                }
+            }
+
+            if (!officeId && recId) {
+                const rows = await AppDataSource.query(`SELECT office_id FROM office_recruitments WHERE rec_id = ?`, [recId]);
+                if (rows && rows.length > 0) officeId = rows[0].office_id;
+            }
+
+            const result = await RecruitmentService.updateAgeCutoffDate(
+                Number(officeId || 1),
+                recId,
+                pCode,
+                cdate,
+                enabled
+            );
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in updateAgeCutoffDate controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to update age cut-off date." });
+        }
+    },
+
+    /**
+     * Finalize Step 7: advance current_step to 8
+     */
+    finalizeStep7: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const { rec_id } = req.body;
+            const recId = Number(rec_id);
+            if (!recId) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+
+            const result = await RecruitmentService.finalizeStep7(recId);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in finalizeStep7 controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to finalize step 7." });
+        }
+    },
+
+    /**
+     * Get configured posts for Step 8
+     */
+    getConfiguredPostsStep8: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const recId = Number(req.query.rec_id);
+            if (!recId) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+            const result = await RecruitmentService.getConfiguredPostsStep8(recId);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getConfiguredPostsStep8 controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to fetch configured posts for Step 8." });
+        }
+    },
+
+    /**
+     * Get instruction page for a recruitment / post_code (Step 8)
+     */
+    getInstructionPage: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.query.office_id;
+            const rec_id = Number(req.query.rec_id);
+            const post_code = req.query.post_code ? Number(req.query.post_code) : 0;
+
+            if (isNaN(rec_id) || rec_id <= 0) {
+                return res.status(400).json({ message: "rec_id query parameter is required" });
+            }
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) officeId = user.office_id;
+                }
+            }
+
+            if (!officeId && rec_id) {
+                const rows = await AppDataSource.query(`SELECT office_id FROM office_recruitments WHERE rec_id = ?`, [rec_id]);
+                if (rows && rows.length > 0) officeId = rows[0].office_id;
+            }
+
+            const result = await RecruitmentService.getInstructionPage(Number(officeId || 1), rec_id, post_code);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getInstructionPage controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to fetch instruction page." });
+        }
+    },
+
+    /**
+     * Update instruction page for a recruitment / post_code (Step 8)
+     */
+    updateInstructionPage: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.body.office_id;
+            const { rec_id, post_code, instruction } = req.body;
+            const recId = Number(rec_id);
+            const pCode = Number(post_code) || 0;
+
+            if (isNaN(recId) || recId <= 0) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) officeId = user.office_id;
+                }
+            }
+
+            if (!officeId && recId) {
+                const rows = await AppDataSource.query(`SELECT office_id FROM office_recruitments WHERE rec_id = ?`, [recId]);
+                if (rows && rows.length > 0) officeId = rows[0].office_id;
+            }
+
+            const result = await RecruitmentService.updateInstructionPage(
+                Number(officeId || 1),
+                recId,
+                pCode,
+                instruction
+            );
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in updateInstructionPage controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to update instruction page." });
+        }
+    },
+
+    /**
+     * Finalize Step 8: advance current_step to 9
+     */
+    finalizeStep8: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const { rec_id } = req.body;
+            const recId = Number(rec_id);
+            if (!recId) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+
+            const result = await RecruitmentService.finalizeStep8(recId);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in finalizeStep8 controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to finalize step 8." });
+        }
+    },
+
+    /**
+     * Get Acknowledgement page for a recruitment / post_code (Step 9)
+     */
+    getAcknowledgementPage: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.query.office_id;
+            const rec_id = Number(req.query.rec_id);
+            const post_code = req.query.post_code ? Number(req.query.post_code) : 0;
+
+            if (isNaN(rec_id) || rec_id <= 0) {
+                return res.status(400).json({ message: "rec_id query parameter is required" });
+            }
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) officeId = user.office_id;
+                }
+            }
+
+            if (!officeId && rec_id) {
+                const rows = await AppDataSource.query(`SELECT office_id FROM office_recruitments WHERE rec_id = ?`, [rec_id]);
+                if (rows && rows.length > 0) officeId = rows[0].office_id;
+            }
+
+            const result = await RecruitmentService.getAcknowledgementPage(Number(officeId || 1), rec_id, post_code);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getAcknowledgementPage controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to fetch acknowledgement page." });
+        }
+    },
+
+    /**
+     * Update Acknowledgement page for a recruitment / post_code (Step 9)
+     */
+    updateAcknowledgementPage: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.body.office_id;
+            const { rec_id, post_code, ack_page } = req.body;
+            const recId = Number(rec_id);
+            const pCode = Number(post_code);
+
+            if (isNaN(recId) || recId <= 0) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+            if (isNaN(pCode) || pCode <= 0) {
+                return res.status(400).json({ message: "valid post_code is required" });
+            }
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) officeId = user.office_id;
+                }
+            }
+
+            if (!officeId && recId) {
+                const rows = await AppDataSource.query(`SELECT office_id FROM office_recruitments WHERE rec_id = ?`, [recId]);
+                if (rows && rows.length > 0) officeId = rows[0].office_id;
+            }
+
+            const result = await RecruitmentService.updateAcknowledgementPage(
+                Number(officeId || 1),
+                recId,
+                pCode,
+                ack_page
+            );
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in updateAcknowledgementPage controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to update acknowledgement page." });
+        }
+    },
+
+    /**
+     * Get configured posts for Step 9
+     */
+    getConfiguredPostsStep9: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const rec_id = Number(req.query.rec_id);
+            if (isNaN(rec_id) || rec_id <= 0) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+
+            const result = await RecruitmentService.getConfiguredPostsStep9(rec_id);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getConfiguredPostsStep9 controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to fetch configured posts for step 9." });
+        }
+    },
+
+    /**
+     * Finalize Step 9: advance current_step to 9 and complete recruitment
+     */
+    finalizeStep9: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const { rec_id } = req.body;
+            const recId = Number(rec_id);
+            if (!recId) {
+                return res.status(400).json({ message: "rec_id is required" });
+            }
+
+            const result = await RecruitmentService.finalizeStep9(recId);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in finalizeStep9 controller:", error);
+            return res.status(500).json({ message: error.message || "Failed to finalize step 9." });
+        }
     }
 };
+
 
 

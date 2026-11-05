@@ -3,7 +3,7 @@ import { RecruitmentController } from "../../controllers/private/recruitment.con
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorizeFrontendRoute } from "../../middlewares/authorize.middleware";
 import { validate } from "../../middlewares/validate.middleware";
-import { saveStep1Schema, checkUniquenessSchema, reorderSectionsSchema, updatePostFieldsSchema, updatePostQualificationsSchema, updatePostDocsSchema } from "../../schemas/recruitment.schema";
+import { saveStep1Schema, checkUniquenessSchema, reorderSectionsSchema, updatePostFieldsSchema, updatePostQualificationsSchema, updatePostDocsSchema, updatePostExperienceSchema, updatePostCategoryAgeSchema, updateAgeCutoffDateSchema, updateInstructionPageSchema, updateAcknowledgementPageSchema } from "../../schemas/recruitment.schema";
 
 const router = Router();
 
@@ -60,6 +60,13 @@ router.get(
   "/post-fields",
   authorizeFrontendRoute("/recruitments/create", "/recruitments"),
   RecruitmentController.getPostFields
+);
+
+// Step 2: Get all mapped fields for a post (used in Step 4 field dependencies mapping)
+router.get(
+  "/step2-mapped-fields",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getStep2MappedFields
 );
 
 // Step 2: Update post fields configuration (labels, placeholders, enabled, mendatory, order)
@@ -140,6 +147,151 @@ router.post(
   "/step4/finalize",
   authorizeFrontendRoute("/recruitments/create", "/recruitments"),
   RecruitmentController.finalizeStep4
+);
+
+// Step 5: Get post experience mapping (office_id, rec_id, post_code)
+router.get(
+  "/post-experience",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getPostExperience
+);
+
+// Step 5: Update post experience mapping
+router.post(
+  "/post-experience",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  validate(updatePostExperienceSchema),
+  RecruitmentController.updatePostExperience
+);
+
+// Step 5: Check which post_codes have been configured for Step 5
+router.get(
+  "/configured-posts-step5",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getConfiguredPostsStep5
+);
+
+// Step 5: Finalize step 5 (advance current_step to 6 once all posts are configured)
+router.post(
+  "/step5/finalize",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.finalizeStep5
+);
+
+// Step 6: Get post category age criteria (RIGHT JOIN rcategory and post_category_age)
+router.get(
+  "/post-category-age",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getPostCategoryAge
+);
+
+// Step 6: Update post category age & fee criteria
+router.post(
+  "/post-category-age",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  validate(updatePostCategoryAgeSchema),
+  RecruitmentController.updatePostCategoryAge
+);
+
+// Step 6: Check which post_codes have been configured for Step 6
+router.get(
+  "/configured-posts-step6",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getConfiguredPostsStep6
+);
+
+// Step 6: Finalize step 6 (advance current_step to 7 once all posts are configured)
+router.post(
+  "/step6/finalize",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.finalizeStep6
+);
+
+// Step 7: Get age cut-off date (SELECT * FROM age_cutoffdate WHERE office_id = ? AND post_code = ?)
+router.get(
+  "/age-cutoff-date",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getAgeCutoffDate
+);
+
+// Step 7: Update age cut-off date
+router.post(
+  "/age-cutoff-date",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  validate(updateAgeCutoffDateSchema),
+  RecruitmentController.updateAgeCutoffDate
+);
+
+// Step 7: Check which post_codes have been configured for Step 7
+router.get(
+  "/configured-posts-step7",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getConfiguredPostsStep7
+);
+
+// Step 7: Finalize step 7 (advance current_step to 8 once all posts are configured)
+router.post(
+  "/step7/finalize",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.finalizeStep7
+);
+
+// Step 8: Get instruction page (raw template & compiled preview)
+router.get(
+  "/instruction-page",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getInstructionPage
+);
+
+// Step 8: Update instruction page
+router.post(
+  "/instruction-page",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  validate(updateInstructionPageSchema),
+  RecruitmentController.updateInstructionPage
+);
+
+// Step 8: Check which post_codes have been configured for Step 8
+router.get(
+  "/configured-posts-step8",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getConfiguredPostsStep8
+);
+
+// Step 8: Finalize step 8 (advance current_step to 9 once all posts are configured)
+router.post(
+  "/step8/finalize",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.finalizeStep8
+);
+
+// Step 9: Get acknowledgement page
+router.get(
+  "/acknowledgement-page",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getAcknowledgementPage
+);
+
+// Step 9: Update acknowledgement page
+router.post(
+  "/acknowledgement-page",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  validate(updateAcknowledgementPageSchema),
+  RecruitmentController.updateAcknowledgementPage
+);
+
+// Step 9: Check which post_codes have been configured for Step 9
+router.get(
+  "/configured-posts-step9",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getConfiguredPostsStep9
+);
+
+// Step 9: Finalize step 9 (mark recruitment wizard complete)
+router.post(
+  "/step9/finalize",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.finalizeStep9
 );
 
 export default router;
