@@ -161,5 +161,103 @@ export const updateAcknowledgementPageSchema = z.object({
   ack_page: z.string().min(1, "ack_page is required"),
 });
 
+// ======================== STEP 10: DASHBOARD LINKS & PUBLISH ========================
+
+const allowedLinkIcons = ["fa fa-bullhorn", "fa fa-laptop", "fa fa-download"] as const;
+
+export const createDashboardLinkSchema = z.object({
+  rec_id: z.union([z.string(), z.number()]).refine((val) => Number(val) > 0, "rec_id is required"),
+  link_name: z.string().trim().min(1, "Link Name is required").max(300, "Link Name cannot exceed 300 characters"),
+  link_desc: z.string().trim().min(1, "Link Description is required").max(600, "Link Description cannot exceed 600 characters"),
+  link_enabled: z.union([z.boolean(), z.number(), z.string()]).transform((val) => {
+    if (val === true || val === 1 || val === "1" || val === "true") return 1;
+    if (val === false || val === 0 || val === "0" || val === "false") return 0;
+    return -1;
+  }).refine((val) => val === 0 || val === 1, "Link Enabled is required"),
+  enable_date: z.string().trim().optional().nullable().or(z.literal("")),
+  stop_date: z.string().trim().optional().nullable().or(z.literal("")),
+  link_icon: z.string().trim().min(1, "Link Icon is required").refine(
+    (val) => (allowedLinkIcons as readonly string[]).includes(val),
+    "Invalid Link Icon selected"
+  ),
+  link_type: z.enum(["url", "file"]).optional().default("url"),
+  manual_link: z.string().trim().max(200, "Link URL cannot exceed 200 characters").optional().nullable().or(z.literal("")),
+  file_name: z.string().trim().max(255).optional().nullable().or(z.literal("")),
+  file_data: z.string().optional().nullable().or(z.literal("")),
+}).superRefine((data, ctx) => {
+  if (data.enable_date && (!data.stop_date || data.stop_date.trim() === "")) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["stop_date"],
+      message: "Stop Date is required when Start Date is specified",
+    });
+  }
+  if (data.enable_date && data.stop_date) {
+    const start = new Date(data.enable_date);
+    const stop = new Date(data.stop_date);
+    if (!isNaN(start.getTime()) && !isNaN(stop.getTime()) && stop <= start) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["stop_date"],
+        message: "Stop Date must be later than Start Date",
+      });
+    }
+  }
+  const hasManualLink = Boolean(data.manual_link && data.manual_link.trim() !== "");
+  const hasFile = Boolean(data.file_data && data.file_data.trim() !== "");
+  if (!hasManualLink && !hasFile) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [data.link_type === "file" ? "file_data" : "manual_link"],
+      message: data.link_type === "file" ? "Please upload a document (jpg, png, jpeg, or pdf)" : "Link URL is required",
+    });
+  }
+});
+
+export const updateDashboardLinkSchema = z.object({
+  rec_id: z.union([z.string(), z.number()]).refine((val) => Number(val) > 0, "rec_id is required"),
+  sl: z.union([z.string(), z.number()]).optional(),
+  link_name: z.string().trim().min(1, "Link Name is required").max(300, "Link Name cannot exceed 300 characters"),
+  link_desc: z.string().trim().min(1, "Link Description is required").max(600, "Link Description cannot exceed 600 characters"),
+  link_enabled: z.union([z.boolean(), z.number(), z.string()]).transform((val) => {
+    if (val === true || val === 1 || val === "1" || val === "true") return 1;
+    if (val === false || val === 0 || val === "0" || val === "false") return 0;
+    return -1;
+  }).refine((val) => val === 0 || val === 1, "Link Enabled is required"),
+  enable_date: z.string().trim().optional().nullable().or(z.literal("")),
+  stop_date: z.string().trim().optional().nullable().or(z.literal("")),
+  link_icon: z.string().trim().min(1, "Link Icon is required").refine(
+    (val) => (allowedLinkIcons as readonly string[]).includes(val),
+    "Invalid Link Icon selected"
+  ),
+  link_type: z.enum(["url", "file"]).optional().default("url"),
+  manual_link: z.string().trim().max(200, "Link URL cannot exceed 200 characters").optional().nullable().or(z.literal("")),
+  file_name: z.string().trim().max(255).optional().nullable().or(z.literal("")),
+  file_data: z.string().optional().nullable().or(z.literal("")),
+}).superRefine((data, ctx) => {
+  if (data.enable_date && (!data.stop_date || data.stop_date.trim() === "")) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["stop_date"],
+      message: "Stop Date is required when Start Date is specified",
+    });
+  }
+  if (data.enable_date && data.stop_date) {
+    const start = new Date(data.enable_date);
+    const stop = new Date(data.stop_date);
+    if (!isNaN(start.getTime()) && !isNaN(stop.getTime()) && stop <= start) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["stop_date"],
+        message: "Stop Date must be later than Start Date",
+      });
+    }
+  }
+});
+
+export const publishRecruitmentSchema = z.object({
+  rec_id: z.union([z.string(), z.number()]).refine((val) => Number(val) > 0, "rec_id is required"),
+});
+
 
 

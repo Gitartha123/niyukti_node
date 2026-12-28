@@ -2,6 +2,153 @@ import { AppDataSource } from "../../config/data-source";
 import { OfficeRecruitment } from "../../models/OfficeRecruitment";
 import { OfficeMaster } from "../../models/OfficeMaster";
 import { Post } from "../../models/Post";
+import * as fs from "fs";
+import * as path from "path";
+
+const UPLOADS_ROOT = path.resolve(process.cwd(), "uploads");
+const ALLOWED_LINK_EXTENSIONS = new Set(["jpg", "jpeg", "png", "pdf"]);
+const MIN_FILE_SIZE_BYTES = 50;
+const MAX_FILE_SIZE_BYTES = 5000 * 1024; // 5000 KB (~5 MB) matching CodeIgniter config
+
+/**
+ * Builds a unique public path for a recruitment so no two recruitments share the same URL.
+ * Always preserves legacy full http(s) URLs without double-prefixing.
+ */
+const buildUniqueRecruitmentPath = (
+    rid: string,
+    publicUrlGenerated?: string | null,
+    publicUrlUserdefined?: string | null
+): string => {
+    const cleanRid = String(rid || "").trim().replace(/^\/+|\/+$/g, "");
+    const rawUser = String(publicUrlUserdefined || "").trim();
+    const rawGen = String(publicUrlGenerated || "").trim();
+
+    // Legacy full URLs already contain host + rid (e.g. http://localhost/niyukti/R00028)
+    if (/^https?:\/\//i.test(rawGen) && (!rawUser || /^https?:\/\//i.test(rawUser))) {
+        return rawGen;
+    }
+
+    const rawSlug = /^https?:\/\//i.test(rawUser) ? "" : rawUser.replace(/^\/+|\/+$/g, "");
+    const slug = rawSlug ? rawSlug.slice(0, 80) : "recruitment";
+
+    if (cleanRid) {
+        // Avoid duplicating rid if the user already typed it at the end of their custom slug
+        if (slug.toLowerCase() === cleanRid.toLowerCase()) {
+            return `/recruitment/${cleanRid}`;
+        }
+        if (slug.toLowerCase().endsWith(`/${cleanRid.toLowerCase()}`)) {
+            return `/${slug}`;
+        }
+        return `/${slug}/${cleanRid}`;
+    }
+
+    return rawGen || `/${slug}`;
+};
+
+const isSafeLinkUrl = (url: string): boolean => {
+    const trimmed = url.trim();
+    if (!trimmed) return false;
+    // Block dangerous protocols
+    if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return false;
+    // Allow http(s) URLs or relative app paths without leading //
+    if (/^https?:\/\//i.test(trimmed)) return true;
+    if (/^\/(?!\/)/.test(trimmed)) return true;
+    if (/^[a-zA-Z0-9][a-zA-Z0-9._\-/?=&%#]*$/.test(trimmed)) return true;
+    return false;
+};
+
+const detectMagicMime = (buffer: Buffer, ext: string): string | null => {
+    if (ext === "pdf") {
+        if (buffer.length >= 5 && buffer.subarray(0, 5).toString("ascii") === "%PDF-") {
+            return "application/pdf";
+        }
+        return null;
+    }
+    if (ext === "jpg" || ext === "jpeg") {
+        if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+            return "image/jpeg";
+        }
+        return null;
+    }
+    if (ext === "png") {
+        if (
+            buffer.length >= 8 &&
+            buffer[0] === 0x89 &&
+            buffer[1] === 0x50 &&
+            buffer[2] === 0x4e &&
+            buffer[3] === 0x47 &&
+            buffer[4] === 0x0d &&
+            buffer[5] === 0x0a &&
+            buffer[6] === 0x1a &&
+            buffer[7] === 0x0a
+        ) {
+            return "image/png";
+        }
+        return null;
+    }
+    return null;
+};
+
+const saveDashboardLinkFile = (
+    officeId: number,
+    recId: number,
+    sl: number,
+    fileName: string,
+    fileData: string
+): string => {
+    const ext = path.extname(fileName || "").replace(".", "").toLowerCase();
+    if (!ALLOWED_LINK_EXTENSIONS.has(ext)) {
+        const err: any = new Error("Invalid file type. Allowed types: jpg, png, jpeg, pdf.");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const base64Payload = fileData.includes(",") ? fileData.split(",")[1] : fileData;
+    const buffer = Buffer.from(base64Payload, "base64");
+
+    if (buffer.length < MIN_FILE_SIZE_BYTES) {
+        const err: any = new Error("Uploaded file is too small or empty (minimum 50 bytes).");
+        err.statusCode = 400;
+        throw err;
+    }
+    if (buffer.length > MAX_FILE_SIZE_BYTES) {
+        const err: any = new Error("Uploaded file exceeds the maximum allowed size of 5000 KB (~5 MB).");
+        err.statusCode = 400;
+        throw err;
+    }
+    if (!detectMagicMime(buffer, ext)) {
+        const err: any = new Error("Uploaded file content does not match its declared file extension.");
+        err.statusCode = 400;
+        throw err;
+    }
+
+    const officeFilesDir = path.resolve(UPLOADS_ROOT, String(officeId), "files");
+    if (!officeFilesDir.startsWith(UPLOADS_ROOT + path.sep)) {
+        const err: any = new Error("Invalid storage path.");
+        err.statusCode = 400;
+        throw err;
+    }
+    fs.mkdirSync(officeFilesDir, { recursive: true });
+
+    const storedFileName = `file_${recId}_${sl}.${ext}`;
+    const targetPath = path.join(officeFilesDir, storedFileName);
+    fs.writeFileSync(targetPath, buffer);
+
+    return `${officeId}/files/${storedFileName}`;
+};
+
+const removeDashboardLinkFileIfOwned = (officeId: number, relPath?: string | null) => {
+    if (!relPath) return;
+    try {
+        const officeRoot = path.resolve(UPLOADS_ROOT, String(officeId));
+        const resolved = path.resolve(UPLOADS_ROOT, relPath);
+        if (resolved.startsWith(officeRoot + path.sep) && fs.existsSync(resolved)) {
+            fs.unlinkSync(resolved);
+        }
+    } catch {
+        // Ignore cleanup errors
+    }
+};
 
 export interface PostDetailDto {
     post_code?: number | string;
@@ -88,7 +235,7 @@ export const RecruitmentService = {
                 // Format RID e.g., AS00001
                 const suffix = (100000 + slno).toString().slice(-5);
                 rid = `${stateCode}${suffix}`;
-                publicUrlGenerated = `/${rid}`;
+                publicUrlGenerated = buildUniqueRecruitmentPath(rid, null, data.public_url_userdefined);
 
                 // Insert into office_recruitments
                 await queryRunner.query(
@@ -145,7 +292,11 @@ export const RecruitmentService = {
                 );
                 if (existing && existing.length > 0) {
                     rid = existing[0].rid;
-                    publicUrlGenerated = existing[0].public_url_generated;
+                    publicUrlGenerated = buildUniqueRecruitmentPath(
+                        rid,
+                        existing[0].public_url_generated,
+                        data.public_url_userdefined
+                    );
                 }
 
                 await queryRunner.query(
@@ -153,6 +304,7 @@ export const RecruitmentService = {
                         rec_number = ?,
                         rec_date = ?,
                         rec_details = ?,
+                        public_url_generated = ?,
                         public_url_userdefined = ?,
                         start_date = ?,
                         end_date = ?,
@@ -162,6 +314,7 @@ export const RecruitmentService = {
                         data.rec_number,
                         formattedRecDate,
                         data.rec_details,
+                        publicUrlGenerated,
                         data.public_url_userdefined || null,
                         formattedStartDate,
                         formattedEndDate,
@@ -531,9 +684,9 @@ export const RecruitmentService = {
             rec_date: row.rec_date,
             rec_details: row.rec_details,
             rid: row.rid,
-            public_url_generated: row.public_url_generated,
+            public_url_generated: buildUniqueRecruitmentPath(row.rid, row.public_url_generated, row.public_url_userdefined),
             public_url_userdefined: row.public_url_userdefined,
-            url: row.public_url_userdefined || row.public_url_generated,
+            url: buildUniqueRecruitmentPath(row.rid, row.public_url_generated, row.public_url_userdefined),
             start_date: row.start_date,
             end_date: row.end_date,
             published: row.published === 1 || row.published === true ? 1 : 0,
@@ -2396,16 +2549,946 @@ export const RecruitmentService = {
     },
 
     /**
-     * Finalize Step 9 (advance current_step to 9 and complete wizard)
+     * Finalize Step 9 (advance current_step to 10 so Publish Statement step is unlocked)
      */
     finalizeStep9: async (recId: number) => {
         await AppDataSource.query(
             `UPDATE office_recruitments 
-             SET current_step = GREATEST(COALESCE(current_step, 1), 9) 
+             SET current_step = GREATEST(COALESCE(current_step, 1), 10) 
              WHERE rec_id = ?`,
             [recId]
         );
-        return { success: true, message: "Step 9 Acknowledgement finalized successfully." };
+        return { success: true, message: "Step 9 Acknowledgement finalized. Proceeding to Publish Statement." };
+    },
+
+    // ======================== STEP 10: DASHBOARD LINKS & PUBLISH ========================
+
+    /**
+     * List all dashboard links for a recruitment + publish status + public URL metadata
+     * Mirrors CodeIgniter Dashboard_links::index()
+     */
+    getDashboardLinks: async (officeId: number, recId: number) => {
+        // Ensure recruitment belongs to this office
+        const recRows = await AppDataSource.query(
+            `SELECT rec_id, office_id, rid, rec_number, rec_date, rec_details,
+                    public_url_generated, public_url_userdefined,
+                    start_date, end_date, current_step, published
+             FROM office_recruitments
+             WHERE office_id = ? AND rec_id = ?
+             LIMIT 1`,
+            [officeId, recId]
+        );
+
+        if (!recRows || recRows.length === 0) {
+            const err: any = new Error("Recruitment not found for this office.");
+            err.statusCode = 404;
+            throw err;
+        }
+
+        const rec = recRows[0];
+
+        // Fetch base site URL from public_url table if present (mirrors other_model::get_publicurl())
+        let siteUrl = process.env.PUBLIC_URL || process.env.FRONTEND_URL || "";
+        try {
+            const purlRows = await AppDataSource.query(`SELECT site_url FROM public_url LIMIT 1`);
+            if (purlRows && purlRows.length > 0 && purlRows[0].site_url) {
+                siteUrl = String(purlRows[0].site_url);
+            }
+        } catch {
+            // Table may not exist in all environments; keep env fallback
+        }
+
+        // Seed dashboard_links from dash_links if missing for this recruitment
+        const existingCount = await AppDataSource.query(
+            `SELECT COUNT(*) AS cnt FROM dashboard_links WHERE office_id = ? AND rec_id = ?`,
+            [officeId, recId]
+        );
+        if (Number(existingCount?.[0]?.cnt || 0) === 0) {
+            try {
+                await AppDataSource.query(
+                    `INSERT INTO dashboard_links (office_id, rec_id, sl, link_enabled)
+                     SELECT ? AS office_id, ? AS rec_id, sl, COALESCE(link_enabled, 1)
+                     FROM dash_links`,
+                    [officeId, recId]
+                );
+            } catch (e: any) {
+                console.warn("Could not seed dashboard_links:", e.message);
+            }
+        }
+
+        // Join with dash_links so normalized rows (NULL text columns) fall back to master definitions
+        const rows = await AppDataSource.query(
+            `SELECT
+                dl.office_id,
+                dl.rec_id,
+                dl.sl,
+                COALESCE(dl.link_name, dm.link_name, '') AS link_name,
+                COALESCE(dl.link, dm.link, '') AS link,
+                COALESCE(dl.link_desc, dm.link_desc, '') AS link_desc,
+                COALESCE(dl.link_enabled, dm.link_enabled, 1) AS link_enabled,
+                COALESCE(dl.enable_date, dm.enable_date) AS enable_date,
+                COALESCE(dl.stop_date, dm.stop_date) AS stop_date,
+                COALESCE(dl.link_icon, dm.link_icon, 'fa fa-bullhorn') AS link_icon,
+                COALESCE(dl.is_file, 0) AS is_file
+             FROM dashboard_links dl
+             LEFT JOIN dash_links dm ON dl.sl = dm.sl
+             WHERE dl.office_id = ?
+               AND dl.rec_id = ?
+               AND COALESCE(dl.link, dm.link, '') != 'home/check_admit'
+             ORDER BY dl.sl ASC`,
+            [officeId, recId]
+        );
+
+        const isPublished = rec.published === 1 || rec.published === true;
+        const normalizedBase = siteUrl ? siteUrl.replace(/\/+$/, "") : "";
+
+        return {
+            success: true,
+            data: {
+                links: rows.map((r: any) => ({
+                    office_id: Number(r.office_id),
+                    rec_id: Number(r.rec_id),
+                    sl: Number(r.sl),
+                    link_name: r.link_name || "",
+                    link: r.link || "",
+                    link_desc: r.link_desc || "",
+                    link_enabled: Number(r.link_enabled) === 1,
+                    enable_date: r.enable_date || null,
+                    stop_date: r.stop_date || null,
+                    link_icon: r.link_icon || "fa fa-bullhorn",
+                    is_file: Number(r.is_file) === 1,
+                })),
+                is_published: isPublished,
+                public_url: normalizedBase ? `${normalizedBase}/user/preview/${rec.rid}` : "",
+                site_url: normalizedBase,
+                recruitment: {
+                    rec_id: Number(rec.rec_id),
+                    office_id: Number(rec.office_id),
+                    rid: rec.rid,
+                    rec_number: rec.rec_number,
+                    rec_date: rec.rec_date,
+                    rec_details: rec.rec_details,
+                    public_url_generated: buildUniqueRecruitmentPath(
+                        rec.rid,
+                        rec.public_url_generated,
+                        rec.public_url_userdefined
+                    ),
+                    public_url_userdefined: rec.public_url_userdefined || null,
+                    start_date: rec.start_date || null,
+                    end_date: rec.end_date || null,
+                    current_step: Number(rec.current_step) || 1,
+                    published: isPublished ? 1 : 0,
+                },
+            },
+        };
+    },
+
+    /**
+     * Add a new dashboard link (manual URL or uploaded document)
+     * Mirrors CodeIgniter Dashboard_links::add()
+     */
+    createDashboardLink: async (
+        officeId: number,
+        payload: {
+            rec_id: number;
+            link_name: string;
+            link_desc: string;
+            link_enabled: number;
+            enable_date?: string | null;
+            stop_date?: string | null;
+            link_icon: string;
+            link_type?: "url" | "file";
+            manual_link?: string | null;
+            file_name?: string | null;
+            file_data?: string | null;
+        }
+    ) => {
+        const recId = Number(payload.rec_id);
+
+        // Verify recruitment ownership
+        const recRows = await AppDataSource.query(
+            `SELECT rec_id FROM office_recruitments WHERE office_id = ? AND rec_id = ? LIMIT 1`,
+            [officeId, recId]
+        );
+        if (!recRows || recRows.length === 0) {
+            const err: any = new Error("Recruitment not found for this office.");
+            err.statusCode = 404;
+            throw err;
+        }
+
+        // Compute next serial number for this office + recruitment
+        const maxSlRows = await AppDataSource.query(
+            `SELECT COALESCE(MAX(sl), 0) AS max_sl FROM dashboard_links WHERE office_id = ? AND rec_id = ?`,
+            [officeId, recId]
+        );
+        const nextSl = Number(maxSlRows?.[0]?.max_sl || 0) + 1;
+
+        let linkValue = "";
+        let isFile = 0;
+
+        if (payload.link_type === "file" && payload.file_data && payload.file_name) {
+            linkValue = saveDashboardLinkFile(officeId, recId, nextSl, payload.file_name, payload.file_data);
+            isFile = 1;
+        } else if (payload.manual_link && payload.manual_link.trim() !== "") {
+            if (!isSafeLinkUrl(payload.manual_link)) {
+                const err: any = new Error("Please enter a valid URL (e.g., https://example.com).");
+                err.statusCode = 400;
+                throw err;
+            }
+            linkValue = payload.manual_link.trim();
+            isFile = 0;
+        } else {
+            const err: any = new Error("Either a manual link URL or a document upload is required.");
+            err.statusCode = 400;
+            throw err;
+        }
+
+        const enableDate = payload.enable_date ? new Date(payload.enable_date) : null;
+        const stopDate = payload.stop_date ? new Date(payload.stop_date) : null;
+
+        await AppDataSource.query(
+            `INSERT INTO dashboard_links
+                (office_id, rec_id, sl, link_name, link, link_desc, link_enabled, enable_date, stop_date, link_icon, is_file)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+                officeId,
+                recId,
+                nextSl,
+                payload.link_name.trim(),
+                linkValue,
+                payload.link_desc.trim(),
+                payload.link_enabled ? 1 : 0,
+                enableDate && !isNaN(enableDate.getTime()) ? enableDate : null,
+                stopDate && !isNaN(stopDate.getTime()) ? stopDate : null,
+                payload.link_icon,
+                isFile,
+            ]
+        );
+
+        return {
+            success: true,
+            message: "Dashboard link added successfully.",
+            data: {
+                office_id: officeId,
+                rec_id: recId,
+                sl: nextSl,
+                link_name: payload.link_name.trim(),
+                link: linkValue,
+                link_desc: payload.link_desc.trim(),
+                link_enabled: Boolean(payload.link_enabled),
+                enable_date: enableDate && !isNaN(enableDate.getTime()) ? enableDate : null,
+                stop_date: stopDate && !isNaN(stopDate.getTime()) ? stopDate : null,
+                link_icon: payload.link_icon,
+                is_file: Boolean(isFile),
+            },
+        };
+    },
+
+    /**
+     * Edit an existing dashboard link
+     * Mirrors CodeIgniter Dashboard_links::edit()
+     */
+    updateDashboardLink: async (
+        officeId: number,
+        targetSl: number,
+        payload: {
+            rec_id: number;
+            sl?: number;
+            link_name: string;
+            link_desc: string;
+            link_enabled: number;
+            enable_date?: string | null;
+            stop_date?: string | null;
+            link_icon: string;
+            link_type?: "url" | "file";
+            manual_link?: string | null;
+            file_name?: string | null;
+            file_data?: string | null;
+        }
+    ) => {
+        const recId = Number(payload.rec_id);
+
+        const existingRows = await AppDataSource.query(
+            `SELECT dl.*, dm.link AS master_link
+             FROM dashboard_links dl
+             LEFT JOIN dash_links dm ON dl.sl = dm.sl
+             WHERE dl.office_id = ? AND dl.rec_id = ? AND dl.sl = ?
+             LIMIT 1`,
+            [officeId, recId, targetSl]
+        );
+
+        if (!existingRows || existingRows.length === 0) {
+            const err: any = new Error("Dashboard link not found.");
+            err.statusCode = 404;
+            throw err;
+        }
+
+        const existing = existingRows[0];
+        let linkValue: string = existing.link ?? existing.master_link ?? "";
+        let isFile: number = Number(existing.is_file) === 1 ? 1 : 0;
+
+        if (payload.link_type === "file" && payload.file_data && payload.file_name) {
+            const newRelPath = saveDashboardLinkFile(officeId, recId, targetSl, payload.file_name, payload.file_data);
+            if (isFile === 1 && existing.link && existing.link !== newRelPath) {
+                removeDashboardLinkFileIfOwned(officeId, existing.link);
+            }
+            linkValue = newRelPath;
+            isFile = 1;
+        } else if (payload.link_type === "url") {
+            if (payload.manual_link && payload.manual_link.trim() !== "") {
+                if (!isSafeLinkUrl(payload.manual_link)) {
+                    const err: any = new Error("Please enter a valid URL (e.g., https://example.com).");
+                    err.statusCode = 400;
+                    throw err;
+                }
+                if (isFile === 1 && existing.link) {
+                    removeDashboardLinkFileIfOwned(officeId, existing.link);
+                }
+                linkValue = payload.manual_link.trim();
+                isFile = 0;
+            } else if (!linkValue) {
+                const err: any = new Error("Link URL is required.");
+                err.statusCode = 400;
+                throw err;
+            }
+        } else if (payload.link_type === "file" && isFile === 0 && (!payload.file_data || !payload.file_name)) {
+            const err: any = new Error("Please upload a document (jpg, png, jpeg, or pdf).");
+            err.statusCode = 400;
+            throw err;
+        }
+
+        const enableDate = payload.enable_date ? new Date(payload.enable_date) : null;
+        const stopDate = payload.stop_date ? new Date(payload.stop_date) : null;
+
+        await AppDataSource.query(
+            `UPDATE dashboard_links
+             SET link_name = ?,
+                 link = ?,
+                 link_desc = ?,
+                 link_enabled = ?,
+                 enable_date = ?,
+                 stop_date = ?,
+                 link_icon = ?,
+                 is_file = ?
+             WHERE office_id = ? AND rec_id = ? AND sl = ?`,
+            [
+                payload.link_name.trim(),
+                linkValue,
+                payload.link_desc.trim(),
+                payload.link_enabled ? 1 : 0,
+                enableDate && !isNaN(enableDate.getTime()) ? enableDate : null,
+                stopDate && !isNaN(stopDate.getTime()) ? stopDate : null,
+                payload.link_icon,
+                isFile,
+                officeId,
+                recId,
+                targetSl,
+            ]
+        );
+
+        return {
+            success: true,
+            message: "Dashboard link updated successfully.",
+        };
+    },
+
+    /**
+     * Delete a custom dashboard link (sl > 5 only, mirroring CodeIgniter manage_dashboard_links_view.php)
+     * Mirrors CodeIgniter Dashboard_links::delete()
+     */
+    deleteDashboardLink: async (officeId: number, recId: number, sl: number) => {
+        if (sl <= 5) {
+            const err: any = new Error("Default system dashboard links (display order 1–5) cannot be deleted.");
+            err.statusCode = 400;
+            throw err;
+        }
+
+        const existingRows = await AppDataSource.query(
+            `SELECT link, is_file FROM dashboard_links WHERE office_id = ? AND rec_id = ? AND sl = ? LIMIT 1`,
+            [officeId, recId, sl]
+        );
+
+        if (!existingRows || existingRows.length === 0) {
+            const err: any = new Error("Dashboard link not found.");
+            err.statusCode = 404;
+            throw err;
+        }
+
+        await AppDataSource.query(
+            `DELETE FROM dashboard_links WHERE office_id = ? AND rec_id = ? AND sl = ?`,
+            [officeId, recId, sl]
+        );
+
+        if (Number(existingRows[0].is_file) === 1 && existingRows[0].link) {
+            removeDashboardLinkFileIfOwned(officeId, existingRows[0].link);
+        }
+
+        return {
+            success: true,
+            message: "Dashboard link deleted successfully.",
+        };
+    },
+
+    /**
+     * Resolve an uploaded dashboard link file safely for preview/download
+     * Mirrors CodeIgniter Varification::file_display1()
+     */
+    resolveDashboardLinkFile: (officeId: number, filepath: string) => {
+        const cleaned = String(filepath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+        if (!cleaned || cleaned.includes("..")) {
+            const err: any = new Error("Invalid file path.");
+            err.statusCode = 400;
+            throw err;
+        }
+
+        const officeRoot = path.resolve(UPLOADS_ROOT, String(officeId));
+        const fullPath = path.resolve(UPLOADS_ROOT, cleaned);
+
+        if (!fullPath.startsWith(officeRoot + path.sep)) {
+            const err: any = new Error("Access denied for requested file.");
+            err.statusCode = 403;
+            throw err;
+        }
+
+        if (!fs.existsSync(fullPath)) {
+            const err: any = new Error("File not found.");
+            err.statusCode = 404;
+            throw err;
+        }
+
+        const ext = path.extname(fullPath).replace(".", "").toLowerCase();
+        const mimeMap: Record<string, string> = {
+            pdf: "application/pdf",
+            jpg: "image/jpeg",
+            jpeg: "image/jpeg",
+            png: "image/png",
+        };
+
+        return {
+            fullPath,
+            fileName: path.basename(fullPath),
+            mimeType: mimeMap[ext] || "application/octet-stream",
+        };
+    },
+
+    /**
+     * Publish or unpublish a recruitment
+     * Mirrors CodeIgniter Dashboard_links::publish_recruitment() / unpublish_recruitment()
+     */
+    setRecruitmentPublishStatus: async (officeId: number, recId: number, publish: boolean) => {
+        const recRows = await AppDataSource.query(
+            `SELECT rec_id, rid, public_url_generated, public_url_userdefined, start_date, end_date, published
+             FROM office_recruitments
+             WHERE office_id = ? AND rec_id = ?
+             LIMIT 1`,
+            [officeId, recId]
+        );
+
+        if (!recRows || recRows.length === 0) {
+            const err: any = new Error("Recruitment not found for this office.");
+            err.statusCode = 404;
+            throw err;
+        }
+
+        await AppDataSource.query(
+            `UPDATE office_recruitments
+             SET published = ?,
+                 current_step = GREATEST(COALESCE(current_step, 1), 10)
+             WHERE office_id = ? AND rec_id = ?`,
+            [publish ? 1 : 0, officeId, recId]
+        );
+
+        return {
+            success: true,
+            message: publish ? "Recruitment published successfully." : "Recruitment unpublished successfully.",
+            data: {
+                rec_id: recId,
+                published: publish ? 1 : 0,
+                is_published: publish,
+            },
+        };
+    },
+
+    /**
+     * Get full dynamic candidate application form preview data for a recruitment & post
+     * Mirrors CodeIgniter User::preview() -> Cand_info::load_cand_info_perview(),
+     * Cand_qualification::load_qualification_perview(), Cand_experience::add_preview(),
+     * and Cand_upload::upload_preview().
+     */
+    getApplicationPreview: async (officeId: number, recId: number, requestedPostCode?: number) => {
+        // 1. Recruitment details
+        const recRows = await AppDataSource.query(
+            `SELECT rec_id, office_id, rid, rec_number, rec_date, rec_details,
+                    public_url_generated, public_url_userdefined, start_date, end_date, published
+             FROM office_recruitments
+             WHERE office_id = ? AND rec_id = ?
+             LIMIT 1`,
+            [officeId, recId]
+        );
+        if (!recRows || recRows.length === 0) {
+            const err: any = new Error("Recruitment not found for this office.");
+            err.statusCode = 404;
+            throw err;
+        }
+        const recruitment = recRows[0];
+
+        // 2. Office details
+        let officeName = "";
+        let headerText = "";
+        try {
+            const officeRows = await AppDataSource.query(
+                `SELECT office_name FROM office_master WHERE office_id = ? LIMIT 1`,
+                [officeId]
+            );
+            if (officeRows?.length) officeName = officeRows[0].office_name || "";
+        } catch { /* ignore */ }
+        try {
+            const mdRows = await AppDataSource.query(
+                `SELECT header_text FROM master_data WHERE office_id = ? LIMIT 1`,
+                [officeId]
+            );
+            const rawHeader = String(mdRows?.[0]?.header_text || "").trim();
+            if (rawHeader && rawHeader.toLowerCase() !== "please update your text") {
+                headerText = rawHeader;
+            }
+        } catch { /* ignore */ }
+
+        // 3. Posts for this recruitment
+        const posts = await AppDataSource.query(
+            `SELECT post_code, post_name, total_vacancy, pay_band
+             FROM post
+             WHERE office_id = ? AND rec_id = ?
+             ORDER BY post_code ASC`,
+            [officeId, recId]
+        );
+
+        const activePost =
+            (requestedPostCode && posts.find((p: any) => Number(p.post_code) === Number(requestedPostCode))) ||
+            posts[0] ||
+            null;
+
+        const postCode = activePost ? Number(activePost.post_code) : 0;
+
+        // 4. Active sections that have at least one enabled field for this post
+        // Note: seeded rows in postfieldmaping default sec_id to 0 (not NULL), so fall back to all_fields.sec_id when pf.sec_id <= 0.
+        let sections: any[] = [];
+        let fields: any[] = [];
+        if (postCode > 0) {
+            try {
+                sections = await AppDataSource.query(
+                    `SELECT DISTINCT
+                        s.sec_id,
+                        COALESCE(NULLIF(s.sec_name, ''), sm.sec_name, '') AS sec_name,
+                        COALESCE(NULLIF(s.sec_label, ''), sm.sec_label, '') AS sec_label,
+                        CASE WHEN s.sec_poition IS NOT NULL AND s.sec_poition > 0
+                             THEN s.sec_poition
+                             ELSE COALESCE(sm.sec_poition, s.sec_id)
+                        END AS sec_poition,
+                        COALESCE(s.sec_active, sm.sec_active, 1) AS sec_active,
+                        COALESCE(s.copy_checkbox, sm.copy_checkbox, 0) AS copy_checkbox
+                     FROM section s
+                     LEFT JOIN section_master sm ON s.sec_id = sm.sec_id
+                     INNER JOIN postfieldmaping pf
+                        ON pf.office_id = s.office_id
+                        AND pf.postcode = ?
+                        AND pf.enabled = 1
+                        AND pf.fieldname NOT IN ('post_code', 'cand_id', 'reg_no')
+                     INNER JOIN all_fields af ON pf.fieldname = af.fieldname
+                     WHERE s.office_id = ? AND s.rec_id = ?
+                       AND COALESCE(s.sec_active, sm.sec_active, 1) = 1
+                       AND s.sec_id = (
+                           CASE WHEN pf.sec_id IS NOT NULL AND pf.sec_id > 0
+                                THEN pf.sec_id
+                                ELSE COALESCE(af.sec_id, 0)
+                           END
+                       )
+                     ORDER BY sec_poition ASC, s.sec_id ASC`,
+                    [postCode, officeId, recId]
+                );
+            } catch { /* ignore */ }
+
+            // 5. Enabled fields (mirrors other_model::find_fieldmaping1)
+            try {
+                fields = await AppDataSource.query(
+                    `SELECT
+                        pf.fieldname,
+                        CASE WHEN pf.sec_id IS NOT NULL AND pf.sec_id > 0
+                             THEN pf.sec_id
+                             ELSE COALESCE(af.sec_id, 0)
+                        END AS sec_id,
+                        COALESCE(NULLIF(pf.fieldlabel, ''), NULLIF(af.fieldlabel, ''), pf.fieldname) AS fieldlabel,
+                        COALESCE(NULLIF(pf.field_placeholder, ''), af.field_placeholder, '') AS field_placeholder,
+                        COALESCE(af.fieldlength, 100) AS fieldlength,
+                        COALESCE(NULLIF(pf.input_type, ''), NULLIF(af.input_type, ''), 'textbox') AS input_type,
+                        COALESCE(pf.is_date, af.is_date, 0) AS is_date,
+                        COALESCE(NULLIF(pf.div_size, ''), NULLIF(af.div_size, ''), 'col-sm-6') AS div_size,
+                        COALESCE(NULLIF(pf.dropdown_src, ''), af.dropdown_src, '') AS dropdown_src,
+                        COALESCE(NULLIF(pf.field_dependancy, ''), af.field_dependancy, '') AS field_dependancy,
+                        pf.enabled,
+                        pf.mendatory,
+                        COALESCE(pf.field_order, af.slno, 0) AS field_order
+                     FROM postfieldmaping pf
+                     INNER JOIN all_fields af ON pf.fieldname = af.fieldname
+                     WHERE pf.office_id = ?
+                       AND pf.postcode = ?
+                       AND pf.enabled = 1
+                       AND pf.fieldname NOT IN ('post_code', 'cand_id', 'reg_no')
+                     ORDER BY COALESCE(pf.field_order, 0) ASC, af.slno ASC`,
+                    [officeId, postCode]
+                );
+            } catch { /* ignore */ }
+        }
+
+        // 6. Dropdown option sources (dropdown_maping, rcategory, exam_language, exam_center)
+        const dropdowns: Record<string, Array<{ value: string; label: string }>> = {};
+        if (postCode > 0) {
+            try {
+                const dmRows = await AppDataSource.query(
+                    `SELECT field_name, dropdown_value, dropdown_text
+                     FROM dropdown_maping
+                     WHERE office_id = ? AND post_code = ?
+                     ORDER BY dropdown_id ASC`,
+                    [officeId, postCode]
+                );
+                for (const row of dmRows || []) {
+                    const key = String(row.field_name);
+                    if (!dropdowns[key]) dropdowns[key] = [];
+                    dropdowns[key].push({
+                        value: String(row.dropdown_value ?? ""),
+                        label: String(row.dropdown_text ?? row.dropdown_value ?? ""),
+                    });
+                }
+            } catch { /* ignore */ }
+        }
+
+        let rcategoryOptions: Array<{ value: string; label: string }> = [];
+        try {
+            const rcRows = await AppDataSource.query(`SELECT category FROM rcategory ORDER BY id ASC`);
+            rcategoryOptions = (rcRows || []).map((r: any) => ({
+                value: String(r.category),
+                label: String(r.category),
+            }));
+        } catch { /* ignore */ }
+
+        let langOptions: Array<{ value: string; label: string }> = [];
+        try {
+            const langRows = await AppDataSource.query(
+                `SELECT lang_name FROM exam_language WHERE office_id = ?`,
+                [officeId]
+            );
+            langOptions = (langRows || []).map((r: any) => ({
+                value: String(r.lang_name),
+                label: String(r.lang_name),
+            }));
+        } catch { /* ignore */ }
+
+        let centerOptions: Array<{ value: string; label: string }> = [];
+        if (postCode > 0) {
+            try {
+                const ctrRows = await AppDataSource.query(
+                    `SELECT center_id, center_name FROM exam_center WHERE office_id = ? AND post_code = ?`,
+                    [officeId, postCode]
+                );
+                centerOptions = (ctrRows || []).map((r: any) => ({
+                    value: String(r.center_id),
+                    label: String(r.center_name),
+                }));
+            } catch { /* ignore */ }
+        }
+
+        // 7. Educational qualifications (mirrors cand_qualification_view_preview.php)
+        let qualifications: any[] = [];
+        if (postCode > 0) {
+            try {
+                qualifications = await AppDataSource.query(
+                    `SELECT pq.q_name, COALESCE(qn.q_displayname, pq.q_name) AS q_displayname,
+                            pq.slno, pq.mendatory
+                     FROM postqualification_maping pq
+                     LEFT JOIN qualification_name qn ON pq.q_name = qn.q_name
+                     WHERE pq.office_id = ? AND pq.post_code = ?
+                     ORDER BY pq.slno ASC`,
+                    [officeId, postCode]
+                );
+            } catch { /* ignore */ }
+        }
+
+        // 8. Experience step config (mirrors perview_menu.php & cand_experience_view_preview.php)
+        let experienceStep = false;
+        let experienceMandatory = false;
+        if (postCode > 0) {
+            try {
+                const expRows = await AppDataSource.query(
+                    `SELECT experience, mandetory FROM post_experience
+                     WHERE office_id = ? AND rec_id = ? AND post_code = ?
+                     LIMIT 1`,
+                    [officeId, recId, postCode]
+                );
+                if (expRows && expRows.length > 0) {
+                    experienceStep = Number(expRows[0].experience) === 1 || expRows[0].experience === true;
+                    experienceMandatory = Number(expRows[0].mandetory) === 1 || expRows[0].mandetory === true;
+                }
+            } catch { /* ignore */ }
+        }
+
+        // 9. Document uploads (mirrors docupload_view_preview.php)
+        let documents: any[] = [];
+        if (postCode > 0) {
+            try {
+                documents = await AppDataSource.query(
+                    `SELECT pd.slno, pd.docname, COALESCE(pd.docdisplay, dn.doc_display, pd.docname) AS doc_display,
+                            pd.mendatory, pd.doc_size
+                     FROM postdoc_maping pd
+                     LEFT JOIN doc_name dn ON pd.docname = dn.docname
+                     WHERE pd.office_id = ? AND pd.post_code = ?
+                     ORDER BY pd.slno ASC`,
+                    [officeId, postCode]
+                );
+            } catch { /* ignore */ }
+        }
+
+        return {
+            success: true,
+            data: {
+                office_name: officeName,
+                header_text: headerText,
+                recruitment: {
+                    rec_id: Number(recruitment.rec_id),
+                    rid: recruitment.rid,
+                    rec_number: recruitment.rec_number,
+                    rec_details: recruitment.rec_details,
+                    start_date: recruitment.start_date || null,
+                    end_date: recruitment.end_date || null,
+                    published: recruitment.published === 1 || recruitment.published === true ? 1 : 0,
+                },
+                posts: posts.map((p: any) => ({
+                    post_code: Number(p.post_code),
+                    post_name: p.post_name,
+                    total_vacancy: Number(p.total_vacancy || 0),
+                    pay_band: p.pay_band || "",
+                })),
+                selected_post: activePost
+                    ? {
+                          post_code: Number(activePost.post_code),
+                          post_name: activePost.post_name,
+                          total_vacancy: Number(activePost.total_vacancy || 0),
+                          pay_band: activePost.pay_band || "",
+                      }
+                    : null,
+                sections: sections.map((s: any) => ({
+                    sec_id: Number(s.sec_id),
+                    sec_name: s.sec_name || "",
+                    sec_label: s.sec_label || "",
+                    sec_poition: Number(s.sec_poition || 0),
+                    copy_checkbox: Number(s.copy_checkbox) === 1 || s.copy_checkbox === true,
+                })),
+                fields: fields.map((f: any) => ({
+                    fieldname: f.fieldname,
+                    sec_id: Number(f.sec_id || 0),
+                    fieldlabel: f.fieldlabel || f.fieldname,
+                    field_placeholder: f.field_placeholder || "",
+                    fieldlength: Number(f.fieldlength || 100),
+                    input_type: f.input_type || "textbox",
+                    is_date: Number(f.is_date) === 1 || f.is_date === true,
+                    div_size: f.div_size || "col-sm-6",
+                    dropdown_src: f.dropdown_src || "",
+                    field_dependancy: f.field_dependancy || "",
+                    mendatory: Number(f.mendatory) === 1 || f.mendatory === true,
+                    field_order: Number(f.field_order || 0),
+                })),
+                dropdowns,
+                rcategory_options: rcategoryOptions,
+                lang_options: langOptions,
+                center_options: centerOptions,
+                qualifications: qualifications.map((q: any) => ({
+                    q_name: q.q_name,
+                    q_displayname: q.q_displayname || q.q_name,
+                    slno: Number(q.slno || 0),
+                    mendatory: Number(q.mendatory) === 1 || q.mendatory === true,
+                })),
+                experience_step: experienceStep,
+                experience_mandetory: experienceMandatory,
+                documents: documents.map((d: any) => ({
+                    slno: Number(d.slno || 0),
+                    docname: d.docname,
+                    doc_display: d.doc_display || d.docname,
+                    mendatory: Number(d.mendatory) === 1 || d.mendatory === true,
+                    doc_size: Number(d.doc_size || 0),
+                })),
+            },
+        };
+    },
+
+    /**
+     * Public recruitment landing page data by rid or custom slug.
+     * Mirrors CodeIgniter User::index($pr) -> home_view.php.
+     */
+    getPublicRecruitment: async (identifier: string) => {
+        const cleanId = String(identifier || "").trim();
+        if (!cleanId) {
+            const err: any = new Error("Recruitment identifier is required.");
+            err.statusCode = 400;
+            throw err;
+        }
+
+        const recRows = await AppDataSource.query(
+            `SELECT rec_id, office_id, rid, rec_number, rec_date, rec_details,
+                    public_url_generated, public_url_userdefined, start_date, end_date, published
+             FROM office_recruitments
+             WHERE rid = ? OR public_url_userdefined = ?
+             ORDER BY (CASE WHEN rid = ? THEN 0 ELSE 1 END)
+             LIMIT 1`,
+            [cleanId, cleanId, cleanId]
+        );
+
+        if (!recRows || recRows.length === 0) {
+            const err: any = new Error("Recruitment not found.");
+            err.statusCode = 404;
+            throw err;
+        }
+
+        const rec = recRows[0];
+        const officeId = Number(rec.office_id);
+        const recId = Number(rec.rec_id);
+        const isPublished = rec.published === 1 || rec.published === true;
+
+        let officeName = "";
+        let headerText = "";
+        try {
+            const officeRows = await AppDataSource.query(
+                `SELECT office_name FROM office_master WHERE office_id = ? LIMIT 1`,
+                [officeId]
+            );
+            if (officeRows?.length) officeName = officeRows[0].office_name || "";
+        } catch { /* ignore */ }
+        try {
+            const mdRows = await AppDataSource.query(
+                `SELECT header_text FROM master_data WHERE office_id = ? LIMIT 1`,
+                [officeId]
+            );
+            const rawHeader = String(mdRows?.[0]?.header_text || "").trim();
+            if (rawHeader && rawHeader.toLowerCase() !== "please update your text") {
+                headerText = rawHeader;
+            }
+        } catch { /* ignore */ }
+
+        const posts = await AppDataSource.query(
+            `SELECT post_code, post_name, total_vacancy, pay_band
+             FROM post
+             WHERE office_id = ? AND rec_id = ?
+             ORDER BY post_code ASC`,
+            [officeId, recId]
+        );
+
+        let links: any[] = [];
+        if (isPublished) {
+            const rawLinks = await AppDataSource.query(
+                `SELECT
+                    dl.sl,
+                    COALESCE(NULLIF(dl.link_name, ''), dm.link_name, '') AS link_name,
+                    COALESCE(NULLIF(dl.link, ''), dm.link, '') AS link,
+                    COALESCE(NULLIF(dl.link_desc, ''), dm.link_desc, '') AS link_desc,
+                    COALESCE(dl.link_enabled, dm.link_enabled, 1) AS link_enabled,
+                    COALESCE(dl.enable_date, dm.enable_date) AS enable_date,
+                    COALESCE(dl.stop_date, dm.stop_date) AS stop_date,
+                    COALESCE(NULLIF(dl.link_icon, ''), dm.link_icon, 'fa fa-bullhorn') AS link_icon,
+                    COALESCE(dl.is_file, 0) AS is_file
+                 FROM dashboard_links dl
+                 LEFT JOIN dash_links dm ON dl.sl = dm.sl
+                 WHERE dl.office_id = ?
+                   AND dl.rec_id = ?
+                   AND COALESCE(dl.link_enabled, dm.link_enabled, 1) = 1
+                 ORDER BY dl.sl ASC`,
+                [officeId, recId]
+            );
+
+            // Filter by enable_date/stop_date window (mirrors home_view.php $is_active)
+            const now = Date.now();
+            links = (rawLinks || [])
+                .filter((l: any) => {
+                    const hasStart = Boolean(l.enable_date);
+                    const hasStop = Boolean(l.stop_date);
+                    if (!hasStart && !hasStop) return true;
+                    const startOk = !hasStart || now >= new Date(l.enable_date).getTime();
+                    const stopOk = !hasStop || now <= new Date(l.stop_date).getTime();
+                    return startOk && stopOk;
+                })
+                .map((l: any) => ({
+                    sl: Number(l.sl),
+                    link_name: l.link_name || "",
+                    link: l.link || "",
+                    link_desc: l.link_desc || "",
+                    link_icon: l.link_icon || "fa fa-bullhorn",
+                    is_file: Number(l.is_file) === 1,
+                }));
+        }
+
+        return {
+            success: true,
+            data: {
+                office_name: officeName,
+                header_text: headerText,
+                is_published: isPublished,
+                recruitment: {
+                    rec_id: recId,
+                    rid: rec.rid,
+                    rec_number: rec.rec_number,
+                    rec_date: rec.rec_date,
+                    rec_details: rec.rec_details,
+                    public_url_generated: buildUniqueRecruitmentPath(
+                        rec.rid,
+                        rec.public_url_generated,
+                        rec.public_url_userdefined
+                    ),
+                    start_date: rec.start_date || null,
+                    end_date: rec.end_date || null,
+                    published: isPublished ? 1 : 0,
+                },
+                posts: (posts || []).map((p: any) => ({
+                    post_code: Number(p.post_code),
+                    post_name: p.post_name,
+                    total_vacancy: Number(p.total_vacancy || 0),
+                    pay_band: p.pay_band || "",
+                })),
+                links,
+            },
+        };
+    },
+
+    /**
+     * Safely resolve a public dashboard link document ONLY if it belongs to a published recruitment
+     * and an enabled dashboard_links row with is_file = 1.
+     */
+    resolvePublicDashboardLinkFile: async (identifier: string, filepath: string) => {
+        const cleanId = String(identifier || "").trim();
+        const cleanedPath = String(filepath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+        if (!cleanId || !cleanedPath || cleanedPath.includes("..")) {
+            const err: any = new Error("Invalid file request.");
+            err.statusCode = 400;
+            throw err;
+        }
+
+        const rows = await AppDataSource.query(
+            `SELECT r.office_id
+             FROM office_recruitments r
+             INNER JOIN dashboard_links dl
+                ON dl.office_id = r.office_id
+                AND dl.rec_id = r.rec_id
+             WHERE (r.rid = ? OR r.public_url_userdefined = ?)
+               AND r.published = 1
+               AND dl.is_file = 1
+               AND dl.link_enabled = 1
+               AND dl.link = ?
+             LIMIT 1`,
+            [cleanId, cleanId, cleanedPath]
+        );
+
+        if (!rows || rows.length === 0) {
+            const err: any = new Error("File not found or not publicly available.");
+            err.statusCode = 404;
+            throw err;
+        }
+
+        return RecruitmentService.resolveDashboardLinkFile(Number(rows[0].office_id), cleanedPath);
     }
 };
 

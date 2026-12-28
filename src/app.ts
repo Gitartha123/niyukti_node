@@ -3,6 +3,8 @@ import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
 import authRoutes from "./routes/public/auth.routes";
+import publicRecruitmentRoutes from "./routes/public/recruitment.routes";
+import publicCandidateRoutes from "./routes/public/candidate.routes";
 import dashboardRoutes from "./routes/private/dashboard.routes";
 import onboardingRoutes from "./routes/private/onboarding.routes";
 import masterdataRoutes from "./routes/private/masterdata.routes";
@@ -25,7 +27,18 @@ app.use(cors({
     credentials: true,
 }));
 
-app.use(express.json());
+// Allow larger JSON payloads strictly for dashboard link document uploads (max 5 MB file -> ~7 MB base64)
+const defaultJsonParser = express.json();
+const uploadJsonParser = express.json({ limit: "8mb" });
+app.use((req, res, next) => {
+    if (
+        req.path.startsWith("/api/recruitment/dashboard-links") ||
+        req.path.startsWith("/api/public/candidate")
+    ) {
+        return uploadJsonParser(req, res, next);
+    }
+    return defaultJsonParser(req, res, next);
+});
 
 // Middleware to handle JSON parsing errors gracefully
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
@@ -78,6 +91,8 @@ app.get("/health", (req, res) => {
 
 // Public routes
 app.use("/api/auth", authRoutes);
+app.use("/api/public/recruitment", publicRecruitmentRoutes);
+app.use("/api/public/candidate", publicCandidateRoutes);
 
 // Apply CSRF protection to all private routes
 app.use(csrfMiddleware);

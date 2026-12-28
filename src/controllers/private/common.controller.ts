@@ -14,6 +14,16 @@ export const CommonController = {
         }
     },
 
+    getDistricts: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const results = await CommonService.getDistricts();
+            return res.status(200).json(results);
+        } catch (error) {
+            console.error("Error in getDistricts:", error);
+            return res.status(500).json({ message: "Server error fetching districts" });
+        }
+    },
+
     getPosts: async (req: Request, res: Response): Promise<any> => {
         try {
             const officeId = req.query.office_id ? Number(req.query.office_id) : undefined;
@@ -63,10 +73,7 @@ export const CommonController = {
 
     generateOfficeCode: async (req: Request, res: Response): Promise<any> => {
         try {
-            const stateCode = req.query.state_code as string;
-            if (!stateCode) {
-                return res.status(400).json({ message: "state_code query parameter is required" });
-            }
+            const stateCode = (req.query.state_code as string) || "AS";
             const newCode = await CommonService.generateOfficeCode(stateCode);
             return res.status(200).json({ office_code: newCode });
         } catch (error) {

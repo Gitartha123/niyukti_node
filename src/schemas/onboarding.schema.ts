@@ -4,7 +4,7 @@ const alphaNumericCharsRegex = /^[a-zA-Z0-9\s.,-]+$/; // Allow basic punctuation
 const alphaNumericStrictRegex = /^[a-zA-Z0-9]+$/;
 
 export const addOfficeSchema = z.object({
-    state: z.string().min(1, "State is required"),
+    state: z.string().optional().default("AS"),
     office_name: z.string()
         .min(1, "Office Name is required")
         .regex(alphaNumericCharsRegex, "Office Name contains invalid characters"),

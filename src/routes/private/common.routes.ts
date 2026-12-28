@@ -11,6 +11,9 @@ router.use(authMiddleware);
 // Private route to get states
 router.get("/states", CommonController.getStates);
 
+// Private route to get districts of Assam
+router.get("/districts", CommonController.getDistricts);
+
 // Private route to get posts
 router.get("/posts", CommonController.getPosts);
 

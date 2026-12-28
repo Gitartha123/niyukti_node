@@ -17,7 +17,7 @@ export class OfficeMaster {
     @Column({ type: "varchar", length: 2, nullable: false })
     state_code!: string;
 
-    @Column({ type: "varchar", length: 20, nullable: false })
+    @Column({ type: "varchar", length: 100, nullable: false })
     district!: string;
 
     @Column({ type: "int", nullable: false })

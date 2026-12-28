@@ -3,6 +3,7 @@ import { StateMaster } from "../../models/StateMaster";
 import { Post } from "../../models/Post";
 import { OfficeMaster } from "../../models/OfficeMaster";
 import { UserLevel } from "../../models/UserLevel";
+import { ASSAM_DISTRICTS } from "../../constants/districts";
 
 export const CommonService = {
     getStates: async () => {
@@ -12,6 +13,24 @@ export const CommonService = {
                 st_name: "ASC"
             }
         });
+    },
+
+    getDistricts: async () => {
+        try {
+            const dbDistricts = await AppDataSource.query("SELECT * FROM district_master ORDER BY district_name ASC");
+            if (Array.isArray(dbDistricts) && dbDistricts.length > 0) {
+                return dbDistricts.map((d: any) => ({
+                    district_code: d.district_code,
+                    district_name: d.district_name
+                }));
+            }
+        } catch {
+            // fallback if district_master table does not exist
+        }
+        return ASSAM_DISTRICTS.map((name, index) => ({
+            district_code: index + 1,
+            district_name: name
+        }));
     },
 
     getPosts: async (officeId?: number) => {
@@ -47,21 +66,22 @@ export const CommonService = {
         return await query.getMany();
     },
 
-    generateOfficeCode: async (stateCode: string) => {
+    generateOfficeCode: async (stateCode: string = "AS") => {
+        const code = stateCode || "AS";
         const officeRepo = AppDataSource.getRepository(OfficeMaster);
         const lastOffice = await officeRepo.findOne({
-            where: { state_code: stateCode },
+            where: { state_code: code },
             order: { office_id: "DESC" }
         });
 
         if (!lastOffice || !lastOffice.office_code) {
-            return `${stateCode}001`;
+            return `${code}001`;
         } else {
             const lastOfficeCode = lastOffice.office_code;
             // E.g. AS001 -> extract 001
-            const maxOfficeCodeStr = lastOfficeCode.substring(stateCode.length);
+            const maxOfficeCodeStr = lastOfficeCode.substring(code.length);
             const nextCode = parseInt(maxOfficeCodeStr, 10) + 1;
-            return `${stateCode}${nextCode.toString().padStart(3, '0')}`;
+            return `${code}${nextCode.toString().padStart(3, '0')}`;
         }
     },
 

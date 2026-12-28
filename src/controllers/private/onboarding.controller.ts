@@ -89,7 +89,11 @@ export const OnboardingController = {
 
     createOffice: async (req: Request, res: Response): Promise<any> => {
         try {
-            const officeData = req.body;
+            const officeData = {
+                ...req.body,
+                state: req.body.state || req.body.state_code || "AS",
+                state_code: req.body.state_code || req.body.state || "AS"
+            };
 
             if (!officeData.office_code || !officeData.office_name || !officeData.office_address || !officeData.district) {
                 return res.status(400).json({ message: "Missing required fields" });

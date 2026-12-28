@@ -191,7 +191,7 @@ export const OnboardingService = {
                 office_code: officeData.office_code,
                 office_address: officeData.office_address,
                 district: officeData.district,
-                state_code: officeData.state || officeData.state_code,
+                state_code: officeData.state || officeData.state_code || "AS",
                 rec_enable: parseInt(officeData.rec_enable) || 0,
                 office_email: officeData.office_email,
                 office_admin: admin_user

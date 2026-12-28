@@ -14,7 +14,7 @@ export class MasterData {
     @Column({ type: "varchar", length: 300, nullable: false })
     r_provider!: string;
 
-    @Column({ type: "varchar", length: 20, nullable: false })
+    @Column({ type: "varchar", length: 100, nullable: false })
     district!: string;
 
     @Column({ type: "varchar", length: 400, nullable: false })

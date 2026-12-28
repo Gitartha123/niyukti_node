@@ -3,7 +3,7 @@ import { RecruitmentController } from "../../controllers/private/recruitment.con
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorizeFrontendRoute } from "../../middlewares/authorize.middleware";
 import { validate } from "../../middlewares/validate.middleware";
-import { saveStep1Schema, checkUniquenessSchema, reorderSectionsSchema, updatePostFieldsSchema, updatePostQualificationsSchema, updatePostDocsSchema, updatePostExperienceSchema, updatePostCategoryAgeSchema, updateAgeCutoffDateSchema, updateInstructionPageSchema, updateAcknowledgementPageSchema } from "../../schemas/recruitment.schema";
+import { saveStep1Schema, checkUniquenessSchema, reorderSectionsSchema, updatePostFieldsSchema, updatePostQualificationsSchema, updatePostDocsSchema, updatePostExperienceSchema, updatePostCategoryAgeSchema, updateAgeCutoffDateSchema, updateInstructionPageSchema, updateAcknowledgementPageSchema, createDashboardLinkSchema, updateDashboardLinkSchema, publishRecruitmentSchema } from "../../schemas/recruitment.schema";
 
 const router = Router();
 
@@ -287,11 +287,65 @@ router.get(
   RecruitmentController.getConfiguredPostsStep9
 );
 
-// Step 9: Finalize step 9 (mark recruitment wizard complete)
+// Step 9: Finalize step 9 (advance current_step to 10 for Publish Statement)
 router.post(
   "/step9/finalize",
   authorizeFrontendRoute("/recruitments/create", "/recruitments"),
   RecruitmentController.finalizeStep9
+);
+
+// Step 10: Dashboard Links & Publish Recruitment (mirrors CodeIgniter /dashboard_links/*)
+router.get(
+  "/dashboard-links/file",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getDashboardLinkFile
+);
+
+router.get(
+  "/dashboard-links",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getDashboardLinks
+);
+
+router.post(
+  "/dashboard-links",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  validate(createDashboardLinkSchema),
+  RecruitmentController.createDashboardLink
+);
+
+router.put(
+  "/dashboard-links/:sl",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  validate(updateDashboardLinkSchema),
+  RecruitmentController.updateDashboardLink
+);
+
+router.delete(
+  "/dashboard-links/:sl",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.deleteDashboardLink
+);
+
+router.post(
+  "/publish",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  validate(publishRecruitmentSchema),
+  RecruitmentController.publishRecruitment
+);
+
+router.post(
+  "/unpublish",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  validate(publishRecruitmentSchema),
+  RecruitmentController.unpublishRecruitment
+);
+
+// Dynamic candidate application form preview (mirrors CodeIgniter User::preview -> *_perview)
+router.get(
+  "/application-preview",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getApplicationPreview
 );
 
 export default router;

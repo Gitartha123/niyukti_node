@@ -1210,7 +1210,7 @@ export const RecruitmentController = {
     },
 
     /**
-     * Finalize Step 9: advance current_step to 9 and complete recruitment
+     * Finalize Step 9: advance current_step to 10 (Publish Statement)
      */
     finalizeStep9: async (req: Request, res: Response): Promise<any> => {
         try {
@@ -1225,6 +1225,231 @@ export const RecruitmentController = {
         } catch (error: any) {
             console.error("Error in finalizeStep9 controller:", error);
             return res.status(500).json({ message: error.message || "Failed to finalize step 9." });
+        }
+    },
+
+    // ======================== STEP 10: DASHBOARD LINKS & PUBLISH ========================
+
+    /**
+     * Helper to resolve office_id for the authenticated user
+     */
+    resolveOfficeId: async (req: Request, recId?: number): Promise<number | null> => {
+        let officeId = req.user?.officeId || req.user?.office_id || req.body?.office_id || req.query?.office_id;
+        if (!officeId) {
+            const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+            if (userId) {
+                const userRepo = AppDataSource.getRepository(UserMaster);
+                const user = await userRepo.findOne({ where: { user_id: userId } });
+                if (user && user.office_id) officeId = user.office_id;
+            }
+        }
+        if (!officeId && recId) {
+            const rows = await AppDataSource.query(`SELECT office_id FROM office_recruitments WHERE rec_id = ?`, [recId]);
+            if (rows && rows.length > 0) officeId = rows[0].office_id;
+        }
+        return officeId ? Number(officeId) : null;
+    },
+
+    /**
+     * GET /dashboard-links?rec_id=<id>
+     */
+    getDashboardLinks: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const recId = Number(req.query.rec_id);
+            if (isNaN(recId) || recId <= 0) {
+                return res.status(400).json({ message: "rec_id query parameter is required" });
+            }
+            const officeId = await RecruitmentController.resolveOfficeId(req, recId);
+            if (!officeId) {
+                return res.status(400).json({ message: "Office ID is required or not found in user session." });
+            }
+            const result = await RecruitmentService.getDashboardLinks(officeId, recId);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getDashboardLinks controller:", error);
+            return res.status(error.statusCode || 500).json({ message: error.message || "Failed to fetch dashboard links." });
+        }
+    },
+
+    /**
+     * POST /dashboard-links
+     */
+    createDashboardLink: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const recId = Number(req.body.rec_id);
+            const officeId = await RecruitmentController.resolveOfficeId(req, recId);
+            if (!officeId) {
+                return res.status(400).json({ message: "Office ID is required or not found in user session." });
+            }
+            const result = await RecruitmentService.createDashboardLink(officeId, {
+                ...req.body,
+                rec_id: recId,
+                link_enabled: Number(req.body.link_enabled),
+            });
+            return res.status(201).json(result);
+        } catch (error: any) {
+            console.error("Error in createDashboardLink controller:", error);
+            return res.status(error.statusCode || 500).json({ message: error.message || "Failed to create dashboard link." });
+        }
+    },
+
+    /**
+     * PUT /dashboard-links/:sl
+     */
+    updateDashboardLink: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const sl = Number(req.params.sl);
+            if (isNaN(sl) || sl < 0) {
+                return res.status(400).json({ message: "Invalid link serial number." });
+            }
+            const recId = Number(req.body.rec_id);
+            const officeId = await RecruitmentController.resolveOfficeId(req, recId);
+            if (!officeId) {
+                return res.status(400).json({ message: "Office ID is required or not found in user session." });
+            }
+            const result = await RecruitmentService.updateDashboardLink(officeId, sl, {
+                ...req.body,
+                rec_id: recId,
+                link_enabled: Number(req.body.link_enabled),
+            });
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in updateDashboardLink controller:", error);
+            return res.status(error.statusCode || 500).json({ message: error.message || "Failed to update dashboard link." });
+        }
+    },
+
+    /**
+     * DELETE /dashboard-links/:sl?rec_id=<id>
+     */
+    deleteDashboardLink: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const sl = Number(req.params.sl);
+            const recId = Number(req.query.rec_id || req.body?.rec_id);
+            if (isNaN(sl) || sl <= 0) {
+                return res.status(400).json({ message: "Invalid link serial number." });
+            }
+            if (isNaN(recId) || recId <= 0) {
+                return res.status(400).json({ message: "rec_id is required." });
+            }
+            const officeId = await RecruitmentController.resolveOfficeId(req, recId);
+            if (!officeId) {
+                return res.status(400).json({ message: "Office ID is required or not found in user session." });
+            }
+            const result = await RecruitmentService.deleteDashboardLink(officeId, recId, sl);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in deleteDashboardLink controller:", error);
+            return res.status(error.statusCode || 500).json({ message: error.message || "Failed to delete dashboard link." });
+        }
+    },
+
+    /**
+     * GET /dashboard-links/file?filepath=<relativePath>
+     */
+    getDashboardLinkFile: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const filepath = String(req.query.filepath || "");
+            const officeId = await RecruitmentController.resolveOfficeId(req);
+            if (!officeId) {
+                return res.status(400).json({ message: "Office ID is required or not found in user session." });
+            }
+            const fileInfo = RecruitmentService.resolveDashboardLinkFile(officeId, filepath);
+            res.setHeader("Content-Type", fileInfo.mimeType);
+            res.setHeader("Content-Disposition", `inline; filename="${fileInfo.fileName}"`);
+            return res.sendFile(fileInfo.fullPath);
+        } catch (error: any) {
+            console.error("Error in getDashboardLinkFile controller:", error);
+            return res.status(error.statusCode || 500).json({ message: error.message || "Failed to display file." });
+        }
+    },
+
+    /**
+     * POST /publish
+     */
+    publishRecruitment: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const recId = Number(req.body.rec_id);
+            const officeId = await RecruitmentController.resolveOfficeId(req, recId);
+            if (!officeId) {
+                return res.status(400).json({ message: "Office ID is required or not found in user session." });
+            }
+            const result = await RecruitmentService.setRecruitmentPublishStatus(officeId, recId, true);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in publishRecruitment controller:", error);
+            return res.status(error.statusCode || 500).json({ message: error.message || "Failed to publish recruitment." });
+        }
+    },
+
+    /**
+     * POST /unpublish
+     */
+    unpublishRecruitment: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const recId = Number(req.body.rec_id);
+            const officeId = await RecruitmentController.resolveOfficeId(req, recId);
+            if (!officeId) {
+                return res.status(400).json({ message: "Office ID is required or not found in user session." });
+            }
+            const result = await RecruitmentService.setRecruitmentPublishStatus(officeId, recId, false);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in unpublishRecruitment controller:", error);
+            return res.status(error.statusCode || 500).json({ message: error.message || "Failed to unpublish recruitment." });
+        }
+    },
+
+    /**
+     * GET /application-preview?rec_id=<id>&post_code=<code?>
+     */
+    getApplicationPreview: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const recId = Number(req.query.rec_id);
+            const postCode = req.query.post_code ? Number(req.query.post_code) : undefined;
+            if (isNaN(recId) || recId <= 0) {
+                return res.status(400).json({ message: "rec_id query parameter is required" });
+            }
+            const officeId = await RecruitmentController.resolveOfficeId(req, recId);
+            if (!officeId) {
+                return res.status(400).json({ message: "Office ID is required or not found in user session." });
+            }
+            const result = await RecruitmentService.getApplicationPreview(officeId, recId, postCode);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getApplicationPreview controller:", error);
+            return res.status(error.statusCode || 500).json({ message: error.message || "Failed to load application preview." });
+        }
+    },
+
+    /**
+     * Public GET /api/public/recruitment/:rid
+     */
+    getPublicRecruitment: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const rid = String(req.params.rid || "");
+            const result = await RecruitmentService.getPublicRecruitment(rid);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getPublicRecruitment controller:", error);
+            return res.status(error.statusCode || 500).json({ message: error.message || "Failed to load recruitment." });
+        }
+    },
+
+    /**
+     * Public GET /api/public/recruitment/:rid/file?filepath=<path>
+     */
+    getPublicDashboardLinkFile: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const rid = String(req.params.rid || "");
+            const filepath = String(req.query.filepath || "");
+            const fileInfo = await RecruitmentService.resolvePublicDashboardLinkFile(rid, filepath);
+            res.setHeader("Content-Type", fileInfo.mimeType);
+            res.setHeader("Content-Disposition", `inline; filename="${fileInfo.fileName}"`);
+            return res.sendFile(fileInfo.fullPath);
+        } catch (error: any) {
+            console.error("Error in getPublicDashboardLinkFile controller:", error);
+            return res.status(error.statusCode || 500).json({ message: error.message || "Failed to display file." });
         }
     }
 };

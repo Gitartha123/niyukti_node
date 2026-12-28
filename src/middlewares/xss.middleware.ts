@@ -5,20 +5,25 @@ import { Request, Response, NextFunction } from 'express';
  * Compatible with Express 5 (where req.query is getter-only)
  */
 
-const clean = (data: any): any => {
+const SKIP_CLEAN_KEYS = new Set(['file_data']);
+
+const clean = (data: any, parentKey?: string): any => {
     if (typeof data === 'string') {
+        if (parentKey && SKIP_CLEAN_KEYS.has(parentKey)) {
+            return data;
+        }
         // Basic stripping of script tags and common inline event handlers
         return data
             .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
             .replace(/on[a-z]+=/gi, '');
     }
     if (Array.isArray(data)) {
-        return data.map(item => clean(item));
+        return data.map(item => clean(item, parentKey));
     }
     if (data !== null && typeof data === 'object') {
         const cleanedObj: any = {};
         for (const key in data) {
-            cleanedObj[key] = clean(data[key]);
+            cleanedObj[key] = clean(data[key], key);
         }
         return cleanedObj;
     }

@@ -19,6 +19,8 @@ async function runMigrations() {
 
     const schemaQueries = [
         `ALTER TABLE office_master MODIFY office_id INT AUTO_INCREMENT`,
+        `ALTER TABLE office_master MODIFY district VARCHAR(100) NOT NULL`,
+        `ALTER TABLE master_data MODIFY district VARCHAR(100) NOT NULL`,
         `ALTER TABLE doc_name MODIFY slno INT AUTO_INCREMENT`,
         `ALTER TABLE qualification_name MODIFY q_id INT AUTO_INCREMENT`,
         `ALTER TABLE user_level MODIFY level_id INT AUTO_INCREMENT`,
