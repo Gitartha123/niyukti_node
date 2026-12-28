@@ -3,7 +3,7 @@ import { RecruitmentController } from "../../controllers/private/recruitment.con
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorizeFrontendRoute } from "../../middlewares/authorize.middleware";
 import { validate } from "../../middlewares/validate.middleware";
-import { saveStep1Schema, checkUniquenessSchema, reorderSectionsSchema, updatePostFieldsSchema, updatePostQualificationsSchema, updatePostDocsSchema, updatePostExperienceSchema, updatePostCategoryAgeSchema, updateAgeCutoffDateSchema, updateInstructionPageSchema, updateAcknowledgementPageSchema, createDashboardLinkSchema, updateDashboardLinkSchema, publishRecruitmentSchema } from "../../schemas/recruitment.schema";
+import { saveStep1Schema, checkUniquenessSchema, reorderSectionsSchema, updatePostFieldsSchema, updatePostFieldOptionsSchema, updatePostQualificationsSchema, updatePostDocsSchema, updatePostExperienceSchema, updatePostCategoryAgeSchema, updateAgeCutoffDateSchema, updateInstructionPageSchema, updateAcknowledgementPageSchema, createDashboardLinkSchema, updateDashboardLinkSchema, publishRecruitmentSchema } from "../../schemas/recruitment.schema";
 
 const router = Router();
 
@@ -75,6 +75,20 @@ router.put(
   authorizeFrontendRoute("/recruitments/create", "/recruitments"),
   validate(updatePostFieldsSchema),
   RecruitmentController.updatePostFields
+);
+
+// Step 2: Get & save office/post-scoped option choices (select/radio/checkbox, exam languages, exam centers)
+router.get(
+  "/post-field-options",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  RecruitmentController.getPostFieldOptions
+);
+
+router.put(
+  "/post-field-options",
+  authorizeFrontendRoute("/recruitments/create", "/recruitments"),
+  validate(updatePostFieldOptionsSchema),
+  RecruitmentController.savePostFieldOptions
 );
 
 // Step 2: Check which post_codes have been configured (have rows in postfieldmaping)

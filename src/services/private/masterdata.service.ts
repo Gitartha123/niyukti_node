@@ -379,5 +379,118 @@ export const MasterDataService = {
         ground.ground = data.ground;
         ground.post_code = Number(data.post_code);
         return await repo.save(ground);
+    },
+
+    /**
+     * Get global option values for a field from dropdown_master
+     */
+    getFieldOptions: async (id: number) => {
+        const repo = AppDataSource.getRepository(AllFields);
+        const field = await repo.findOne({ where: { slno: id } });
+        if (!field) throw new Error("Field not found");
+
+        const rows = await AppDataSource.query(
+            `SELECT dropdown_id, field_name, dropdown_text, dropdown_value
+             FROM dropdown_master
+             WHERE field_name = ?
+             ORDER BY dropdown_id ASC`,
+            [field.fieldname]
+        );
+
+        return {
+            slno: field.slno,
+            fieldname: field.fieldname,
+            dropdown_src: field.dropdown_src || "",
+            options: (rows || []).map((r: any) => ({
+                dropdown_id: Number(r.dropdown_id),
+                dropdown_text: String(r.dropdown_text ?? ""),
+                dropdown_value: String(r.dropdown_value ?? ""),
+            })),
+        };
+    },
+
+    /**
+     * Atomically replace global option values in dropdown_master for a field.
+     * Optionally syncs the updated options to existing unpublished (draft) recruitments' posts.
+     */
+    saveFieldOptions: async (
+        id: number,
+        options: Array<{ dropdown_text: string; dropdown_value: string }>,
+        syncToDrafts = false
+    ) => {
+        const repo = AppDataSource.getRepository(AllFields);
+        const field = await repo.findOne({ where: { slno: id } });
+        if (!field) throw new Error("Field not found");
+
+        const fieldName = String(field.fieldname || "").trim();
+        if (!fieldName) throw new Error("Invalid field name");
+
+        const queryRunner = AppDataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+
+        try {
+            await queryRunner.query(
+                `DELETE FROM dropdown_master WHERE field_name = ?`,
+                [fieldName]
+            );
+
+            for (let i = 0; i < options.length; i++) {
+                const text = String(options[i].dropdown_text || "").trim().slice(0, 50);
+                const value = String(options[i].dropdown_value || "").trim().slice(0, 30);
+                await queryRunner.query(
+                    `INSERT INTO dropdown_master (dropdown_id, field_name, dropdown_text, dropdown_value)
+                     VALUES (?, ?, ?, ?)`,
+                    [i + 1, fieldName, text, value]
+                );
+            }
+
+            let syncedPosts = 0;
+            if (syncToDrafts) {
+                const draftPosts = await queryRunner.query(
+                    `SELECT DISTINCT p.office_id, p.post_code
+                     FROM post p
+                     INNER JOIN office_recruitments r
+                        ON r.office_id = p.office_id AND r.rec_id = p.rec_id
+                     WHERE COALESCE(r.published, 0) = 0`
+                );
+
+                for (const dp of draftPosts || []) {
+                    await queryRunner.query(
+                        `DELETE FROM dropdown_maping
+                         WHERE office_id = ? AND post_code = ? AND field_name = ?`,
+                        [dp.office_id, dp.post_code, fieldName]
+                    );
+                    for (let i = 0; i < options.length; i++) {
+                        const text = String(options[i].dropdown_text || "").trim().slice(0, 50);
+                        const value = String(options[i].dropdown_value || "").trim().slice(0, 30);
+                        await queryRunner.query(
+                            `INSERT INTO dropdown_maping (office_id, post_code, field_name, dropdown_id, dropdown_text, dropdown_value)
+                             VALUES (?, ?, ?, ?, ?, ?)`,
+                            [dp.office_id, dp.post_code, fieldName, i + 1, text, value]
+                        );
+                    }
+                    syncedPosts++;
+                }
+            }
+
+            await queryRunner.commitTransaction();
+
+            return {
+                slno: field.slno,
+                fieldname: fieldName,
+                syncedPosts,
+                options: options.map((o, idx) => ({
+                    dropdown_id: idx + 1,
+                    dropdown_text: o.dropdown_text.trim().slice(0, 50),
+                    dropdown_value: o.dropdown_value.trim().slice(0, 30),
+                })),
+            };
+        } catch (error) {
+            await queryRunner.rollbackTransaction();
+            throw error;
+        } finally {
+            await queryRunner.release();
+        }
     }
 };

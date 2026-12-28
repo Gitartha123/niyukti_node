@@ -60,3 +60,27 @@ export const updateAppInputFieldSchema = z.object({
             return val === 'true' || val === '1';
         })
 });
+
+export const saveFieldOptionsSchema = z.object({
+    options: z.array(
+        z.object({
+            dropdown_text: z.string()
+                .trim()
+                .min(1, "Option label is required")
+                .max(50, "Option label cannot exceed 50 characters"),
+            dropdown_value: z.string()
+                .trim()
+                .min(1, "Option value is required")
+                .max(30, "Option value cannot exceed 30 characters"),
+        })
+    ).refine((items) => {
+        const seen = new Set<string>();
+        for (const item of items) {
+            const key = item.dropdown_value.toLowerCase();
+            if (seen.has(key)) return false;
+            seen.add(key);
+        }
+        return true;
+    }, { message: "Duplicate option values are not allowed." }),
+    syncToDrafts: z.boolean().optional().default(false),
+});

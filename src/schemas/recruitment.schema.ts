@@ -259,5 +259,19 @@ export const publishRecruitmentSchema = z.object({
   rec_id: z.union([z.string(), z.number()]).refine((val) => Number(val) > 0, "rec_id is required"),
 });
 
+export const updatePostFieldOptionsSchema = z.object({
+  post_code: z.union([z.string(), z.number()])
+    .transform((val) => Number(val))
+    .refine((val) => !isNaN(val) && val > 0, "Valid post is required"),
+  fieldname: z.string().trim().min(1, "Field name is required").max(50),
+  options: z.array(
+    z.object({
+      dropdown_text: z.string().trim().min(1, "Label is required").max(100, "Label is too long"),
+      dropdown_value: z.string().trim().max(50, "Value is too long").optional().default(""),
+    })
+  ),
+  resetToDefault: z.boolean().optional().default(false),
+});
+
 
 

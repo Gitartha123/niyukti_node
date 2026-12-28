@@ -428,17 +428,9 @@ export const RecruitmentService = {
                         console.warn("Could not seed postfieldmaping:", e.message);
                     }
 
-                    // Seed dropdown_maping
-                    try {
-                        await queryRunner.query(
-                            `INSERT INTO dropdown_maping (office_id, post_code, field_name, dropdown_id, dropdown_text, dropdown_value)
-                             SELECT ? as office_id, ? as post_code, field_name, dropdown_id, dropdown_text, dropdown_value
-                             FROM dropdown_master`,
-                            [officeId, pCode]
-                        );
-                    } catch (e: any) {
-                        console.warn("Could not seed dropdown_maping:", e.message);
-                    }
+                    // Note: Do NOT copy dropdown_master into dropdown_maping here.
+                    // dropdown_master serves as live global defaults everywhere, while
+                    // dropdown_maping stores ONLY office/post-specific overrides edited in Step 2.
 
                     // Seed postqualification_maping
                     try {
@@ -3139,24 +3131,48 @@ export const RecruitmentService = {
             } catch { /* ignore */ }
         }
 
-        // 6. Dropdown option sources (dropdown_maping, rcategory, exam_language, exam_center)
+        // 6. Dropdown option sources:
+        //    Load live global defaults from dropdown_master first, then overlay ONLY
+        //    office/post-specific overrides from dropdown_maping.
         const dropdowns: Record<string, Array<{ value: string; label: string }>> = {};
+        try {
+            const masterRows = await AppDataSource.query(
+                `SELECT field_name, dropdown_value, dropdown_text
+                 FROM dropdown_master
+                 ORDER BY field_name ASC, dropdown_id ASC`
+            );
+            for (const row of masterRows || []) {
+                const key = String(row.field_name);
+                if (!dropdowns[key]) dropdowns[key] = [];
+                dropdowns[key].push({
+                    value: String(row.dropdown_value ?? ""),
+                    label: String(row.dropdown_text ?? row.dropdown_value ?? ""),
+                });
+            }
+        } catch { /* ignore */ }
+
         if (postCode > 0) {
             try {
                 const dmRows = await AppDataSource.query(
                     `SELECT field_name, dropdown_value, dropdown_text
                      FROM dropdown_maping
                      WHERE office_id = ? AND post_code = ?
-                     ORDER BY dropdown_id ASC`,
+                     ORDER BY field_name ASC, dropdown_id ASC`,
                     [officeId, postCode]
                 );
+                const overrides: Record<string, Array<{ value: string; label: string }>> = {};
                 for (const row of dmRows || []) {
                     const key = String(row.field_name);
-                    if (!dropdowns[key]) dropdowns[key] = [];
-                    dropdowns[key].push({
+                    if (!overrides[key]) overrides[key] = [];
+                    overrides[key].push({
                         value: String(row.dropdown_value ?? ""),
                         label: String(row.dropdown_text ?? row.dropdown_value ?? ""),
                     });
+                }
+                for (const [key, list] of Object.entries(overrides)) {
+                    if (list.length > 0) {
+                        dropdowns[key] = list;
+                    }
                 }
             } catch { /* ignore */ }
         }
@@ -3172,10 +3188,25 @@ export const RecruitmentService = {
 
         let langOptions: Array<{ value: string; label: string }> = [];
         try {
-            const langRows = await AppDataSource.query(
-                `SELECT lang_name FROM exam_language WHERE office_id = ?`,
-                [officeId]
-            );
+            let langRows: any[] = [];
+            if (postCode > 0) {
+                langRows = await AppDataSource.query(
+                    `SELECT lang_name FROM exam_language WHERE office_id = ? AND post_code = ? GROUP BY lang_name ORDER BY MIN(id) ASC`,
+                    [officeId, postCode]
+                );
+            }
+            if (!langRows || langRows.length === 0) {
+                langRows = await AppDataSource.query(
+                    `SELECT DISTINCT lang_name FROM exam_language WHERE office_id = ? ORDER BY lang_name ASC`,
+                    [officeId]
+                );
+            }
+            // Fall back to all configured default languages if this office has none of its own
+            if (!langRows || langRows.length === 0) {
+                langRows = await AppDataSource.query(
+                    `SELECT DISTINCT lang_name FROM exam_language WHERE lang_name IS NOT NULL AND TRIM(lang_name) != '' ORDER BY lang_name ASC`
+                );
+            }
             langOptions = (langRows || []).map((r: any) => ({
                 value: String(r.lang_name),
                 label: String(r.lang_name),
@@ -3315,6 +3346,623 @@ export const RecruitmentService = {
                     doc_size: Number(d.doc_size || 0),
                 })),
             },
+        };
+    },
+
+    /**
+     * Get option choices for a field scoped to an office & post (Step 2 Personal Info)
+     * Supports regular dropdown/radio/checkbox choices, Exam Languages, Exam Centers, and read-only Reservation Categories.
+     */
+    getPostFieldOptions: async (officeId: number, postCode: number, fieldname: string, useDefaults = false) => {
+        const cleanField = String(fieldname || "").trim();
+        if (!cleanField) {
+            const err: any = new Error("Field name is required.");
+            err.statusCode = 400;
+            throw err;
+        }
+
+        const metaRows = await AppDataSource.query(
+            `SELECT
+                af.fieldname,
+                COALESCE(pf.fieldlabel, af.fieldlabel, af.fieldname) AS fieldlabel,
+                COALESCE(pf.input_type, af.input_type, '') AS input_type,
+                COALESCE(NULLIF(pf.dropdown_src, ''), af.dropdown_src, '') AS dropdown_src
+             FROM all_fields af
+             LEFT JOIN postfieldmaping pf
+                ON pf.fieldname = af.fieldname AND pf.office_id = ? AND pf.postcode = ?
+             WHERE af.fieldname = ?
+             LIMIT 1`,
+            [officeId, postCode, cleanField]
+        );
+
+        if (!metaRows || metaRows.length === 0) {
+            const err: any = new Error("Field not found.");
+            err.statusCode = 404;
+            throw err;
+        }
+
+        const meta = metaRows[0];
+        const source = String(meta.dropdown_src || "").trim().toLowerCase();
+
+        // Exam Languages (per office & post, fallback to office, then global defaults)
+        if (source === "exam_language") {
+            let rows: any[] = [];
+            let isDefault = false;
+            if (!useDefaults) {
+                rows = await AppDataSource.query(
+                    `SELECT id, lang_name FROM exam_language WHERE office_id = ? AND post_code = ? ORDER BY id ASC`,
+                    [officeId, postCode]
+                );
+                if (!rows || rows.length === 0) {
+                    rows = await AppDataSource.query(
+                        `SELECT MIN(id) AS id, lang_name FROM exam_language WHERE office_id = ? GROUP BY lang_name ORDER BY MIN(id) ASC`,
+                        [officeId]
+                    );
+                    isDefault = rows.length > 0;
+                }
+            }
+            if (useDefaults || !rows || rows.length === 0) {
+                rows = await AppDataSource.query(
+                    `SELECT MIN(id) AS id, lang_name FROM exam_language WHERE lang_name IS NOT NULL AND TRIM(lang_name) != '' GROUP BY lang_name ORDER BY lang_name ASC`
+                );
+                isDefault = true;
+            }
+            return {
+                success: true,
+                data: {
+                    fieldname: cleanField,
+                    fieldlabel: String(meta.fieldlabel || cleanField),
+                    input_type: String(meta.input_type || "select"),
+                    mode: "single" as const,
+                    sourceKind: "exam_language" as const,
+                    readOnly: false,
+                    isDefault,
+                    maxLength: 30,
+                    itemLabel: "Language Name",
+                    options: (rows || []).map((r: any, idx: number) => ({
+                        dropdown_id: Number(r.id ?? idx + 1),
+                        dropdown_text: String(r.lang_name ?? ""),
+                        dropdown_value: String(r.lang_name ?? ""),
+                    })),
+                },
+            };
+        }
+
+        // Exam Centers (per office & post)
+        if (source === "exam_center") {
+            const rows = await AppDataSource.query(
+                `SELECT center_id, center_name FROM exam_center WHERE office_id = ? AND post_code = ? ORDER BY center_id ASC`,
+                [officeId, postCode]
+            );
+            return {
+                success: true,
+                data: {
+                    fieldname: cleanField,
+                    fieldlabel: String(meta.fieldlabel || cleanField),
+                    input_type: String(meta.input_type || "select"),
+                    mode: "single" as const,
+                    sourceKind: "exam_center" as const,
+                    readOnly: false,
+                    isDefault: false,
+                    maxLength: 100,
+                    itemLabel: "Center Name",
+                    options: (rows || []).map((r: any) => ({
+                        dropdown_id: Number(r.center_id),
+                        dropdown_text: String(r.center_name ?? ""),
+                        dropdown_value: String(r.center_name ?? ""),
+                    })),
+                },
+            };
+        }
+
+        // Reservation Categories (managed globally in Reservation Categories)
+        if (source === "rcategory") {
+            const rows = await AppDataSource.query(
+                `SELECT id, category FROM rcategory ORDER BY id ASC`
+            );
+            return {
+                success: true,
+                data: {
+                    fieldname: cleanField,
+                    fieldlabel: String(meta.fieldlabel || cleanField),
+                    input_type: String(meta.input_type || "select"),
+                    mode: "single" as const,
+                    sourceKind: "rcategory" as const,
+                    readOnly: true,
+                    isDefault: false,
+                    maxLength: 50,
+                    itemLabel: "Category",
+                    options: (rows || []).map((r: any) => ({
+                        dropdown_id: Number(r.id),
+                        dropdown_text: String(r.category ?? ""),
+                        dropdown_value: String(r.category ?? ""),
+                    })),
+                },
+            };
+        }
+
+        // Standard dropdown / radio / checkbox choices (per office & post, fallback to global defaults)
+        let rows: any[] = [];
+        let isDefault = false;
+        if (!useDefaults) {
+            rows = await AppDataSource.query(
+                `SELECT dropdown_id, dropdown_text, dropdown_value
+                 FROM dropdown_maping
+                 WHERE office_id = ? AND post_code = ? AND field_name = ?
+                 ORDER BY dropdown_id ASC`,
+                [officeId, postCode, cleanField]
+            );
+        }
+        if (useDefaults || !rows || rows.length === 0) {
+            rows = await AppDataSource.query(
+                `SELECT dropdown_id, dropdown_text, dropdown_value
+                 FROM dropdown_master
+                 WHERE field_name = ?
+                 ORDER BY dropdown_id ASC`,
+                [cleanField]
+            );
+            isDefault = (rows || []).length > 0;
+        }
+
+        return {
+            success: true,
+            data: {
+                fieldname: cleanField,
+                fieldlabel: String(meta.fieldlabel || cleanField),
+                input_type: String(meta.input_type || "select"),
+                mode: "pair" as const,
+                sourceKind: "custom" as const,
+                readOnly: false,
+                isDefault,
+                maxLength: 50,
+                itemLabel: "Choice Label",
+                options: (rows || []).map((r: any) => ({
+                    dropdown_id: Number(r.dropdown_id),
+                    dropdown_text: String(r.dropdown_text ?? ""),
+                    dropdown_value: String(r.dropdown_value ?? r.dropdown_text ?? ""),
+                })),
+            },
+        };
+    },
+
+    /**
+     * Save option choices scoped strictly to this office & post (Step 2 Personal Info)
+     */
+    savePostFieldOptions: async (
+        officeId: number,
+        postCode: number,
+        fieldname: string,
+        options: Array<{ dropdown_text: string; dropdown_value?: string }>,
+        resetToDefault = false
+    ) => {
+        const cleanField = String(fieldname || "").trim();
+        const metaRows = await AppDataSource.query(
+            `SELECT
+                af.fieldname,
+                COALESCE(NULLIF(pf.dropdown_src, ''), af.dropdown_src, '') AS dropdown_src
+             FROM all_fields af
+             LEFT JOIN postfieldmaping pf
+                ON pf.fieldname = af.fieldname AND pf.office_id = ? AND pf.postcode = ?
+             WHERE af.fieldname = ?
+             LIMIT 1`,
+            [officeId, postCode, cleanField]
+        );
+
+        if (!metaRows || metaRows.length === 0) {
+            const err: any = new Error("Field not found.");
+            err.statusCode = 404;
+            throw err;
+        }
+
+        const source = String(metaRows[0].dropdown_src || "").trim().toLowerCase();
+
+        if (source === "rcategory") {
+            const err: any = new Error("Reservation categories are managed from the Reservation Categories page.");
+            err.statusCode = 400;
+            throw err;
+        }
+
+        // Revert to live global defaults by removing this office/post's custom override rows
+        if (resetToDefault) {
+            if (source === "exam_language") {
+                await AppDataSource.query(
+                    `DELETE FROM exam_language WHERE office_id = ? AND post_code = ?`,
+                    [officeId, postCode]
+                );
+            } else if (source === "exam_center") {
+                await AppDataSource.query(
+                    `DELETE FROM exam_center WHERE office_id = ? AND post_code = ?`,
+                    [officeId, postCode]
+                );
+            } else {
+                await AppDataSource.query(
+                    `DELETE FROM dropdown_maping WHERE office_id = ? AND post_code = ? AND field_name = ?`,
+                    [officeId, postCode, cleanField]
+                );
+            }
+            return {
+                success: true,
+                message: "Reset to default choices for this office and post.",
+                count: 0,
+            };
+        }
+
+        // Deduplicate & validate
+        const seen = new Set<string>();
+        const cleaned: Array<{ text: string; value: string }> = [];
+        for (let i = 0; i < options.length; i++) {
+            const text = String(options[i].dropdown_text || "").trim();
+            const value = String(options[i].dropdown_value || text).trim();
+            if (!text) {
+                const err: any = new Error(`Option #${i + 1}: label cannot be empty.`);
+                err.statusCode = 400;
+                throw err;
+            }
+            const dedupeKey = (source === "exam_language" || source === "exam_center" ? text : value).toLowerCase();
+            if (seen.has(dedupeKey)) {
+                const err: any = new Error(`Duplicate option "${source === "exam_language" || source === "exam_center" ? text : value}" is not allowed.`);
+                err.statusCode = 400;
+                throw err;
+            }
+            seen.add(dedupeKey);
+            cleaned.push({ text, value });
+        }
+
+        const queryRunner = AppDataSource.createQueryRunner();
+        await queryRunner.connect();
+        await queryRunner.startTransaction();
+
+        try {
+            if (source === "exam_language") {
+                await queryRunner.query(
+                    `DELETE FROM exam_language WHERE office_id = ? AND post_code = ?`,
+                    [officeId, postCode]
+                );
+                const maxRows = await queryRunner.query(`SELECT COALESCE(MAX(id), 0) AS max_id FROM exam_language`);
+                let nextId = Number(maxRows?.[0]?.max_id || 0) + 1;
+                for (const item of cleaned) {
+                    await queryRunner.query(
+                        `INSERT INTO exam_language (office_id, post_code, id, lang_name) VALUES (?, ?, ?, ?)`,
+                        [officeId, postCode, nextId++, item.text.slice(0, 30)]
+                    );
+                }
+            } else if (source === "exam_center") {
+                await queryRunner.query(
+                    `DELETE FROM exam_center WHERE office_id = ? AND post_code = ?`,
+                    [officeId, postCode]
+                );
+                for (let i = 0; i < cleaned.length; i++) {
+                    await queryRunner.query(
+                        `INSERT INTO exam_center (office_id, post_code, center_id, center_name) VALUES (?, ?, ?, ?)`,
+                        [officeId, postCode, i + 1, cleaned[i].text.slice(0, 100)]
+                    );
+                }
+            } else {
+                await queryRunner.query(
+                    `DELETE FROM dropdown_maping WHERE office_id = ? AND post_code = ? AND field_name = ?`,
+                    [officeId, postCode, cleanField]
+                );
+                for (let i = 0; i < cleaned.length; i++) {
+                    await queryRunner.query(
+                        `INSERT INTO dropdown_maping (office_id, post_code, field_name, dropdown_id, dropdown_text, dropdown_value)
+                         VALUES (?, ?, ?, ?, ?, ?)`,
+                        [officeId, postCode, cleanField, i + 1, cleaned[i].text.slice(0, 50), cleaned[i].value.slice(0, 50)]
+                    );
+                }
+            }
+
+            await queryRunner.commitTransaction();
+
+            return {
+                success: true,
+                message: "Options saved successfully for this office and post.",
+                count: cleaned.length,
+            };
+        } catch (error) {
+            await queryRunner.rollbackTransaction();
+            throw error;
+        } finally {
+            await queryRunner.release();
+        }
+    },
+
+    /**
+     * Public listing of published recruitments for the portal index page (/).
+     * Supports search, department/state/qualification/status filtering, sorting, and pagination.
+     */
+    getPublicRecruitments: async (params: {
+        page?: number;
+        limit?: number;
+        search?: string;
+        department?: string;
+        state?: string;
+        qualification?: string;
+        status?: string;
+        sortBy?: string;
+    } = {}) => {
+        const page = Math.max(1, Number(params.page) || 1);
+        const limit = Math.min(50, Math.max(1, Number(params.limit) || 6));
+        const search = String(params.search || "").trim().toLowerCase();
+        const department = String(params.department || "").trim();
+        const state = String(params.state || "").trim();
+        const qualification = String(params.qualification || "").trim().toLowerCase();
+        const sortBy = String(params.sortBy || "latest").trim();
+        const statusFilters = String(params.status || "")
+            .split(",")
+            .map((s) => s.trim().toLowerCase())
+            .filter(Boolean);
+
+        // 1. Fetch all published recruitments with office, state, and aggregated post details
+        const rows = await AppDataSource.query(
+            `SELECT
+                r.rec_id,
+                r.office_id,
+                r.slno,
+                r.rid,
+                r.rec_number,
+                r.rec_date,
+                r.rec_details,
+                r.public_url_generated,
+                r.public_url_userdefined,
+                r.start_date,
+                r.end_date,
+                r.published,
+                COALESCE(o.office_name, '') AS office_name,
+                COALESCE(o.office_address, '') AS office_address,
+                COALESCE(o.district, '') AS district,
+                COALESCE(o.state_code, '') AS state_code,
+                COALESCE(s.st_name, '') AS state_name,
+                COALESCE(p_agg.total_vacancies, 0) AS total_vacancies,
+                COALESCE(p_agg.post_count, 0) AS post_count,
+                COALESCE(p_agg.post_names, '') AS post_names
+             FROM office_recruitments r
+             LEFT JOIN office_master o ON o.office_id = r.office_id
+             LEFT JOIN state_master s ON s.st_code = o.state_code
+             LEFT JOIN (
+                SELECT
+                    office_id,
+                    rec_id,
+                    SUM(COALESCE(total_vacancy, 0)) AS total_vacancies,
+                    COUNT(post_code) AS post_count,
+                    GROUP_CONCAT(post_name ORDER BY post_code ASC SEPARATOR ', ') AS post_names
+                FROM post
+                GROUP BY office_id, rec_id
+             ) p_agg ON p_agg.office_id = r.office_id AND p_agg.rec_id = r.rec_id
+             WHERE r.published = 1`
+        );
+
+        // 2. Fetch qualifications mapped to published recruitments
+        const qualRows = await AppDataSource.query(
+            `SELECT DISTINCT
+                r.office_id,
+                r.rec_id,
+                LOWER(TRIM(pq.q_name)) AS q_key,
+                TRIM(pq.q_name) AS q_name
+             FROM postqualification_maping pq
+             INNER JOIN post p ON p.office_id = pq.office_id AND p.post_code = pq.post_code
+             INNER JOIN office_recruitments r ON r.office_id = p.office_id AND r.rec_id = p.rec_id
+             WHERE r.published = 1 AND pq.q_name IS NOT NULL AND TRIM(pq.q_name) != ''`
+        );
+
+        // Lookup friendly display names from qualification_name (case-insensitive)
+        const qDisplayRows = await AppDataSource.query(
+            `SELECT LOWER(TRIM(q_name)) AS q_key, MAX(NULLIF(TRIM(q_displayname), '')) AS q_displayname
+             FROM qualification_name
+             WHERE q_name IS NOT NULL AND TRIM(q_name) != ''
+             GROUP BY LOWER(TRIM(q_name))`
+        );
+        const qualLabelMap = new Map<string, string>();
+        for (const qd of qDisplayRows || []) {
+            if (qd.q_key && qd.q_displayname) {
+                qualLabelMap.set(qd.q_key, qd.q_displayname);
+            }
+        }
+
+        const recQualMap = new Map<string, { keys: Set<string>; labels: string[] }>();
+        for (const qr of qualRows || []) {
+            const key = `${qr.office_id}:${qr.rec_id}`;
+            if (!recQualMap.has(key)) {
+                recQualMap.set(key, { keys: new Set<string>(), labels: [] });
+            }
+            const entry = recQualMap.get(key)!;
+            if (!entry.keys.has(qr.q_key)) {
+                entry.keys.add(qr.q_key);
+                entry.labels.push(qualLabelMap.get(qr.q_key) || qr.q_name);
+            }
+        }
+
+        // 3. Fetch uploaded advertisement PDFs (only enabled rows with is_file = 1)
+        const fileRows = await AppDataSource.query(
+            `SELECT
+                dl.office_id,
+                dl.rec_id,
+                dl.sl,
+                COALESCE(NULLIF(dl.link_name, ''), dm.link_name, '') AS link_name,
+                COALESCE(NULLIF(dl.link, ''), dm.link, '') AS link
+             FROM dashboard_links dl
+             LEFT JOIN dash_links dm ON dl.sl = dm.sl
+             INNER JOIN office_recruitments r ON r.office_id = dl.office_id AND r.rec_id = dl.rec_id
+             WHERE r.published = 1
+               AND COALESCE(dl.is_file, 0) = 1
+               AND COALESCE(dl.link_enabled, dm.link_enabled, 1) = 1
+               AND COALESCE(NULLIF(dl.link, ''), dm.link, '') != ''
+             ORDER BY
+               CASE WHEN LOWER(COALESCE(NULLIF(dl.link_name, ''), dm.link_name, '')) LIKE '%advert%' THEN 0 ELSE 1 END,
+               dl.sl ASC`
+        );
+        const adFileMap = new Map<string, string>();
+        for (const fr of fileRows || []) {
+            const key = `${fr.office_id}:${fr.rec_id}`;
+            if (!adFileMap.has(key) && fr.link) {
+                adFileMap.set(key, String(fr.link));
+            }
+        }
+
+        // 4. Normalize items & compute dynamic status and safe relative React path
+        const now = Date.now();
+        const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+
+        const allItems = (rows || []).map((r: any) => {
+            const startMs = r.start_date ? new Date(r.start_date).getTime() : null;
+            const endMs = r.end_date ? new Date(r.end_date).getTime() : null;
+
+            let status: "Active" | "Closing Soon" | "Upcoming" | "Closed" = "Active";
+            if (startMs && now < startMs) {
+                status = "Upcoming";
+            } else if (endMs && now > endMs) {
+                status = "Closed";
+            } else if (endMs && endMs - now <= sevenDaysMs) {
+                status = "Closing Soon";
+            }
+
+            const compositeKey = `${r.office_id}:${r.rec_id}`;
+            const qualInfo = recQualMap.get(compositeKey);
+            const rawDetails = String(r.rec_details || "").trim();
+            const postNames = String(r.post_names || "").trim();
+            const title = rawDetails || postNames || r.rec_number || r.rid;
+
+            // Keep in-app navigation relative to the React router even for legacy localhost/niyukti URLs
+            const rawGenerated = buildUniqueRecruitmentPath(
+                r.rid,
+                r.public_url_generated,
+                r.public_url_userdefined
+            );
+            const publicPath = /^https?:\/\//i.test(rawGenerated)
+                ? `/recruitment/${String(r.rid || "").trim()}`
+                : rawGenerated;
+
+            const locationParts = [String(r.district || "").trim(), String(r.state_name || "").trim()].filter(Boolean);
+            const location = locationParts.length > 0
+                ? locationParts.join(", ")
+                : String(r.office_address || "").trim() || "-";
+
+            return {
+                id: `${r.office_id}-${r.rec_id}`,
+                recId: Number(r.rec_id),
+                officeId: Number(r.office_id),
+                rid: String(r.rid || ""),
+                recNumber: String(r.rec_number || ""),
+                title,
+                postNames,
+                postCount: Number(r.post_count || 0),
+                department: String(r.office_name || "Department"),
+                stateCode: String(r.state_code || ""),
+                stateName: String(r.state_name || ""),
+                district: String(r.district || ""),
+                location,
+                postedOn: r.rec_date ? new Date(r.rec_date).toISOString() : null,
+                startDate: r.start_date ? new Date(r.start_date).toISOString() : null,
+                lastDate: r.end_date ? new Date(r.end_date).toISOString() : null,
+                vacancies: Number(r.total_vacancies || 0),
+                status,
+                publicPath,
+                adFilePath: adFileMap.get(compositeKey) || null,
+                qualificationKeys: qualInfo ? Array.from(qualInfo.keys) : [],
+                qualifications: qualInfo ? qualInfo.labels : [],
+                _slno: Number(r.slno || 0),
+                _recDateMs: r.rec_date ? new Date(r.rec_date).getTime() : 0,
+                _endDateMs: endMs ?? Number.MAX_SAFE_INTEGER,
+            };
+        });
+
+        // 5. Build dynamic filter options from actual published DB records
+        const deptMap = new Map<string, string>();
+        const stateMap = new Map<string, string>();
+        const qualOptionMap = new Map<string, string>();
+        for (const item of allItems) {
+            if (item.officeId && item.department) {
+                deptMap.set(String(item.officeId), item.department);
+            }
+            if (item.stateCode && item.stateName) {
+                stateMap.set(item.stateCode, item.stateName);
+            }
+            item.qualificationKeys.forEach((qk: string, idx: number) => {
+                if (!qualOptionMap.has(qk)) {
+                    qualOptionMap.set(qk, item.qualifications[idx] || qk);
+                }
+            });
+        }
+
+        const filters = {
+            departments: Array.from(deptMap.entries())
+                .map(([value, label]) => ({ value, label }))
+                .sort((a, b) => a.label.localeCompare(b.label)),
+            states: Array.from(stateMap.entries())
+                .map(([value, label]) => ({ value, label }))
+                .sort((a, b) => a.label.localeCompare(b.label)),
+            qualifications: Array.from(qualOptionMap.entries())
+                .map(([value, label]) => ({ value, label }))
+                .sort((a, b) => a.label.localeCompare(b.label)),
+        };
+
+        // 6. Apply filtering
+        const filtered = allItems.filter((item: any) => {
+            if (search) {
+                const haystack = [
+                    item.title,
+                    item.postNames,
+                    item.recNumber,
+                    item.rid,
+                    item.department,
+                    item.location,
+                ]
+                    .join(" ")
+                    .toLowerCase();
+                if (!haystack.includes(search)) return false;
+            }
+            if (department && department !== "all") {
+                if (String(item.officeId) !== department && item.department.toLowerCase() !== department.toLowerCase()) {
+                    return false;
+                }
+            }
+            if (state && state !== "all") {
+                if (item.stateCode.toLowerCase() !== state.toLowerCase() && item.stateName.toLowerCase() !== state.toLowerCase()) {
+                    return false;
+                }
+            }
+            if (qualification && qualification !== "all") {
+                if (!item.qualificationKeys.includes(qualification)) return false;
+            }
+            if (statusFilters.length > 0) {
+                if (!statusFilters.includes(item.status.toLowerCase())) return false;
+            }
+            return true;
+        });
+
+        // 7. Sort
+        filtered.sort((a: any, b: any) => {
+            if (sortBy === "oldest") {
+                return a._recDateMs - b._recDateMs || a._slno - b._slno;
+            }
+            if (sortBy === "lastDate") {
+                return a._endDateMs - b._endDateMs;
+            }
+            if (sortBy === "vacancies") {
+                return b.vacancies - a.vacancies || b._recDateMs - a._recDateMs;
+            }
+            // default: latest first
+            return b._recDateMs - a._recDateMs || b._slno - a._slno;
+        });
+
+        // 8. Paginate
+        const totalItems = filtered.length;
+        const totalPages = Math.max(1, Math.ceil(totalItems / limit));
+        const offset = (page - 1) * limit;
+        const paged = filtered
+            .slice(offset, offset + limit)
+            .map(({ _slno, _recDateMs, _endDateMs, qualificationKeys, ...clean }: any) => clean);
+
+        return {
+            success: true,
+            data: paged,
+            meta: {
+                totalItems,
+                itemCount: paged.length,
+                itemsPerPage: limit,
+                totalPages,
+                currentPage: page,
+            },
+            filters,
         };
     },
 

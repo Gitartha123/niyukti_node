@@ -1423,6 +1423,100 @@ export const RecruitmentController = {
     },
 
     /**
+     * Step 2: GET /post-field-options?post_code=<id>&fieldname=<name>
+     */
+    getPostFieldOptions: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.query.office_id;
+            const postCode = Number(req.query.post_code);
+            const fieldname = String(req.query.fieldname || "").trim();
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) officeId = user.office_id;
+                }
+            }
+            if (officeId) officeId = Number(officeId);
+
+            if (!officeId || isNaN(postCode) || postCode <= 0 || !fieldname) {
+                return res.status(400).json({ message: "Office, post, and field name are required." });
+            }
+
+            const useDefaults = req.query.use_defaults === "1" || req.query.use_defaults === "true";
+            const result = await RecruitmentService.getPostFieldOptions(officeId, postCode, fieldname, useDefaults);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getPostFieldOptions controller:", error);
+            return res.status(error.statusCode || 500).json({
+                message: error.message || "Failed to load options.",
+            });
+        }
+    },
+
+    /**
+     * Step 2: PUT /post-field-options
+     */
+    savePostFieldOptions: async (req: Request, res: Response): Promise<any> => {
+        try {
+            let officeId = req.user?.officeId || req.user?.office_id || req.body.office_id;
+            const postCode = Number(req.body.post_code);
+            const fieldname = String(req.body.fieldname || "").trim();
+            const options = Array.isArray(req.body.options) ? req.body.options : [];
+            const resetToDefault = Boolean(req.body.resetToDefault);
+
+            if (!officeId) {
+                const userId = req.user?.user_id || req.user?.userId || req.user?.id;
+                if (userId) {
+                    const userRepo = AppDataSource.getRepository(UserMaster);
+                    const user = await userRepo.findOne({ where: { user_id: userId } });
+                    if (user && user.office_id) officeId = user.office_id;
+                }
+            }
+            if (officeId) officeId = Number(officeId);
+
+            if (!officeId || isNaN(postCode) || postCode <= 0 || !fieldname) {
+                return res.status(400).json({ message: "Office, post, and field name are required." });
+            }
+
+            const result = await RecruitmentService.savePostFieldOptions(officeId, postCode, fieldname, options, resetToDefault);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in savePostFieldOptions controller:", error);
+            return res.status(error.statusCode || 500).json({
+                message: error.message || "Failed to save options.",
+            });
+        }
+    },
+
+    /**
+     * Public GET /api/public/recruitment
+     * Returns published recruitments for the public index page with filtering & pagination
+     */
+    getPublicRecruitments: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const result = await RecruitmentService.getPublicRecruitments({
+                page: req.query.page ? Number(req.query.page) : 1,
+                limit: req.query.limit ? Number(req.query.limit) : 6,
+                search: typeof req.query.search === "string" ? req.query.search : undefined,
+                department: typeof req.query.department === "string" ? req.query.department : undefined,
+                state: typeof req.query.state === "string" ? req.query.state : undefined,
+                qualification: typeof req.query.qualification === "string" ? req.query.qualification : undefined,
+                status: typeof req.query.status === "string" ? req.query.status : undefined,
+                sortBy: typeof req.query.sortBy === "string" ? req.query.sortBy : undefined,
+            });
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getPublicRecruitments controller:", error);
+            return res.status(error.statusCode || 500).json({
+                message: error.message || "Failed to load public recruitments.",
+            });
+        }
+    },
+
+    /**
      * Public GET /api/public/recruitment/:rid
      */
     getPublicRecruitment: async (req: Request, res: Response): Promise<any> => {

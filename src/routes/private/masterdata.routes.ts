@@ -3,7 +3,7 @@ import { MasterDataController } from "../../controllers/private/masterdata.contr
 import { authMiddleware } from "../../middlewares/auth.middleware";
 import { authorizeFrontendRoute } from "../../middlewares/authorize.middleware";
 import { validate } from "../../middlewares/validate.middleware";
-import { addQualificationSchema, addDocumentSchema, addReservationCategorySchema, addRejectionGroundSchema, updateAppInputFieldSchema } from "../../schemas/masterdata.schema";
+import { addQualificationSchema, addDocumentSchema, addReservationCategorySchema, addRejectionGroundSchema, updateAppInputFieldSchema, saveFieldOptionsSchema } from "../../schemas/masterdata.schema";
 
 const router = Router();
 
@@ -21,6 +21,10 @@ router.get("/all-fields/:id", authorizeFrontendRoute("/master-data/edit-input", 
 
 // Private route to update a field
 router.put("/all-fields/:id", authorizeFrontendRoute("/master-data/edit-input", "/master-data/edit-input/edit"), validate(updateAppInputFieldSchema), MasterDataController.updateField);
+
+// Private routes to manage select/radio/checkbox option values (dropdown_master)
+router.get("/all-fields/:id/options", authorizeFrontendRoute("/master-data/edit-input", "/master-data/edit-input/edit"), MasterDataController.getFieldOptions);
+router.put("/all-fields/:id/options", authorizeFrontendRoute("/master-data/edit-input", "/master-data/edit-input/edit"), validate(saveFieldOptionsSchema), MasterDataController.saveFieldOptions);
 
 // Private route to get qualifications
 router.get("/qualifications", authorizeFrontendRoute("/master-data/qualifications", "/master-data/qualifications/add"), MasterDataController.getQualifications);

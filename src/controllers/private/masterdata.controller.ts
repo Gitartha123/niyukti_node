@@ -273,5 +273,42 @@ export const MasterDataController = {
             }
             return res.status(500).json({ message: "Server error updating rejection ground" });
         }
+    },
+
+    getFieldOptions: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const id = parseInt(req.params.id as string, 10);
+            if (isNaN(id)) return res.status(400).json({ message: "Invalid ID" });
+            const result = await MasterDataService.getFieldOptions(id);
+            return res.status(200).json(result);
+        } catch (error: any) {
+            console.error("Error in getFieldOptions:", error);
+            if (error.message === "Field not found") {
+                return res.status(404).json({ message: error.message });
+            }
+            return res.status(500).json({ message: "Server error fetching field options" });
+        }
+    },
+
+    saveFieldOptions: async (req: Request, res: Response): Promise<any> => {
+        try {
+            const id = parseInt(req.params.id as string, 10);
+            if (isNaN(id)) return res.status(400).json({ message: "Invalid ID" });
+            const options = Array.isArray(req.body?.options) ? req.body.options : [];
+            const syncToDrafts = Boolean(req.body?.syncToDrafts);
+            const result = await MasterDataService.saveFieldOptions(id, options, syncToDrafts);
+            return res.status(200).json({
+                message: result.syncedPosts
+                    ? `Field options saved and updated for ${result.syncedPosts} draft post(s).`
+                    : "Field options saved successfully",
+                ...result,
+            });
+        } catch (error: any) {
+            console.error("Error in saveFieldOptions:", error);
+            if (error.message === "Field not found") {
+                return res.status(404).json({ message: error.message });
+            }
+            return res.status(500).json({ message: "Server error saving field options" });
+        }
     }
 };
